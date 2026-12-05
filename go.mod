@@ -1,6 +1,6 @@
 module github.com/knustx/nakama-project-template
 
-go 1.27.4
+go 1.27.3
 
 require (
 	github.com/heroiclabs/nakama-common v1.49.0

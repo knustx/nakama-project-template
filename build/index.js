@@ -233,7 +233,7 @@ const winningPositions = [
     [0, 4, 8],
     [2, 4, 6],
 ];
-let matchInit = function (ctx, logger, nk, params) {
+var matchInit = function (ctx, logger, nk, params) {
     const fast = !!params['fast'];
     const ai = !!params['ai'];
     let label = {
@@ -269,7 +269,7 @@ let matchInit = function (ctx, logger, nk, params) {
         label: JSON.stringify(label),
     };
 };
-let matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+var matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
     // Check if it's a user attempting to rejoin after a disconnect.
     if (presence.userId in state.presences) {
         if (state.presences[presence.userId] === null) {
@@ -304,7 +304,7 @@ let matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, prese
         accept: true,
     };
 };
-let matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
+var matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
     const t = msecToSec(Date.now());
     for (const presence of presences) {
         state.emptyTicks = 0;
@@ -343,7 +343,7 @@ let matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
     }
     return { state };
 };
-let matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) {
+var matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) {
     for (let presence of presences) {
         logger.info("Player: %s left match: %s.", presence.userId, ctx.matchId);
         state.presences[presence.userId] = null;
@@ -363,7 +363,7 @@ let matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) 
     }
     return { state };
 };
-let matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
+var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
     var _a;
     logger.debug('Running match loop. Tick: %d', tick);
     if (connectedPlayers(state) + state.joinsInProgress === 0) {
@@ -567,10 +567,10 @@ let matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
     }
     return { state };
 };
-let matchTerminate = function (ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+var matchTerminate = function (ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
     return { state };
 };
-let matchSignal = function (ctx, logger, nk, dispatcher, tick, state) {
+var matchSignal = function (ctx, logger, nk, dispatcher, tick, state) {
     return { state };
 };
 function calculateDeadlineTicks(l) {
@@ -615,7 +615,7 @@ function connectedPlayers(s) {
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-let rpcFindMatch = function (ctx, logger, nk, payload) {
+var rpcFindMatch = function (ctx, logger, nk, payload) {
     if (!ctx.userId) {
         throw Error('No user ID in context');
     }
