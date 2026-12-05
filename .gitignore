@@ -214,11 +214,9 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
-# Javascript
-package.json
-package-lock.json
-node_modules
-js/
-/build/tsc/
+# Claude Code personal files
+.claude/settings.local.json
+.claude/agent-memory-local/
+CLAUDE.local.md
 
 # End of https://www.toptal.com/developers/gitignore/api/go,sublimetext,windows,linux,macos,intellij+all
