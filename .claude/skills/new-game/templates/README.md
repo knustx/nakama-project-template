@@ -55,6 +55,7 @@ Start `claude` in the repository root. Its context loads in layers: this game's 
 | --- | --- |
 | Build a feature end to end | `nakama-build` workflow |
 | Review a change | `nakama-review` workflow |
+| Ship a feature branch (PR, CI, squash-merge, cleanup) | `/land` |
 | Runtime verification | `/nakama-verify` |
 | Change Nakama or Go versions | `nakama-upgrade` skill |
 | Questions about Nakama behavior | `nakama-runtime-expert` agent |

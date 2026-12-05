@@ -6,7 +6,7 @@ These apply to every change in this repository.
 
 - Work on a `feature/<short-name>` branch, for example `feature/expedition-recall`. If the current branch is `master`, create the feature branch before the first edit. Never commit to `master`.
 - Keep commits small and focused, with a message that says what changed and why.
-- Commit only when the user asks. To open a pull request, suggest `/ship`, which commits, pushes, opens the PR, and watches CI.
+- Commit only when the user asks. To ship a branch, suggest `/land`: it commits pending work, passes `make check`, pushes, opens the PR, waits for CI, squash-merges, deletes the branch, and syncs `master`. The repository allows only squash merges and deletes merged branches automatically.
 
 ## Tests
 

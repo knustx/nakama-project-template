@@ -112,6 +112,7 @@ The first daily claim returns `{"payload":"{\"coins_received\":500}"}`, and late
 
 | Asset | Kind | Use |
 | --- | --- | --- |
+| `/land` | skill | Ship the current `feature/` branch from the terminal: commit, `make check`, push, PR, wait for CI, squash-merge, delete the branch, sync `master` |
 | `/new-game` | skill | In a game repository: create the game document and record the genre's decisions |
 | `nakama-feature` | skill | Procedure for adding an RPC, hook, event, or storage-backed command |
 | `nakama-match` | skill | Procedure for an authoritative match |
@@ -122,7 +123,7 @@ The first daily claim returns `{"payload":"{\"coins_received\":500}"}`, and late
 | `nakama-review` | workflow | Review a change through several lenses, then try to refute each finding |
 | `nakama-runtime-expert` | agent | Answers questions about pinned Nakama behavior from vendored and upstream source, and remembers confirmed facts |
 | `nakama-reviewer` | agent | Reviews against core, genre, and game rules, and remembers recurring defect patterns |
-| `engineering` | rule | Always loaded: work on `feature/` branches, write tests with code, pass `make check`, follow the `//nolint` policy, use `/ship` for PRs |
+| `engineering` | rule | Always loaded: work on `feature/` branches, write tests with code, pass `make check`, follow the `//nolint` policy, ship with `/land` |
 | `pins-and-vendor`, `protobuf-api` | rules | Load when `go.mod`, `vendor/`, the `Dockerfile`, or `api/` are edited |
 | `settings.json` | settings | Allows `make` checks, `go vet`, `go test`, `gofmt`, and `golangci-lint`, asks before any Docker command, and runs `gofmt` on edited Go files |
 

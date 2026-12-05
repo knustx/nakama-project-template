@@ -161,5 +161,5 @@ return {
   reviewRan: Boolean(review),
   branch: plan.branch,
   verification: 'make check only; runtime verification needs /nakama-verify',
-  next: 'review the diff, then /ship to commit, push, and open a PR',
+  next: 'review the diff, then /land to commit, push, open the PR, wait for CI, and squash-merge',
 }

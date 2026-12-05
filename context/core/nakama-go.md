@@ -127,10 +127,11 @@ Report which levels were run. A passing compile alone never shows that a feature
 | `nakama-match` | skill | Adding or changing an authoritative match |
 | `nakama-upgrade` | skill | Changing the Nakama, `nakama-common`, Go, or protobuf pins |
 | `nakama-verify` | skill (user-invoked) | Runtime verification against a running server. Uses Docker, so offer it rather than running containers. |
+| `land` | skill (user-invoked) | Ship the current `feature/` branch: commit, `make check`, push, PR, wait for CI, squash-merge, delete the branch, sync `master` |
 | `new-game` | skill (user-invoked) | Creating a game document on a genre and recording its decisions |
 | `nakama-runtime-expert` | agent | Questions about pinned Nakama behavior the vendored interfaces don't settle. Delegate to it before relying on an unconfirmed statement in this document. It keeps confirmed facts in its project memory. |
 | `nakama-reviewer` | agent | A review of a change against this document and the active genre. It keeps recurring defect patterns in its project memory. |
-| `engineering` | rule | Always loaded: `feature/` branches, tests with code, `make check`, golangci-lint usage, `/ship` for PRs |
+| `engineering` | rule | Always loaded: `feature/` branches, tests with code, `make check`, golangci-lint usage, `/land` to ship |
 | `pins-and-vendor`, `protobuf-api` | rules | Load automatically when `go.mod`, `vendor/`, the `Dockerfile`, or `api/` are touched |
 | `nakama-build` | workflow | Plan, implement, check, and review a feature end to end with subagents. Returns `needs_decisions` when the plan depends on the user's choices: ask, then rerun with `args.decisions`. |
 | `nakama-review` | workflow | Multi-lens review of a change against this document and the active genre, with adversarial verification |
