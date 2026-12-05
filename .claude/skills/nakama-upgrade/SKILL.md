@@ -18,7 +18,7 @@ A Go plugin loads only if it was built with the same Go version and the same ver
    go mod vendor
    ```
 4. **Check the `go` line in `go.mod`.** It must be no higher than the builder's Go version, but at least as high as the highest `go` line of any dependency (see `vendor/modules.txt`: `## explicit; go X`). Use the builder's version or lower. A newer host toolchain raises this line on its own, and that breaks the build with `go.mod requires go >= X (running go Y; GOTOOLCHAIN=local)`.
-5. **Fix compile breaks.** Read the new vendored `runtime.go` for changed signatures, then run `go vet -mod=vendor .`.
+5. **Fix compile breaks.** Read the new vendored `runtime.go` for changed signatures, then run `make check`. If the Go version changed, update `go-version` in `.github/workflows/ci.yml` too.
 6. **Update the core document's pinned versions table** (`context/core/nakama-go.md`) and any statement there that the new release changed.
 7. **Report** what changed and that build and startup still need runtime verification. Offer `/nakama-verify` rather than running Docker yourself.
 
@@ -28,5 +28,5 @@ A Go plugin loads only if it was built with the same Go version and the same ver
 - [ ] `nakama-common` and protobuf match that release's `go.mod`.
 - [ ] The `go` line ≤ the builder's Go version.
 - [ ] `vendor/` is refreshed.
-- [ ] `go vet -mod=vendor .` passes.
+- [ ] `make check` passes, and CI's Go version matches the builder.
 - [ ] The core document's pins table is updated.

@@ -1,6 +1,12 @@
 {
   "permissions": {
     "allow": [
+      "Bash(make check)",
+      "Bash(make fmt)",
+      "Bash(make vet)",
+      "Bash(make lint)",
+      "Bash(make test)",
+      "Bash(golangci-lint:*)",
       "Bash(go vet:*)",
       "Bash(go test:*)",
       "Bash(gofmt:*)",

@@ -93,7 +93,8 @@ background goroutines are started from InitModule, stopped via RegisterShutdown,
   {
     key: 'build-tests',
     prompt: `Lens: build, pins, and tests, per the core document's "Pinned versions", "Gotchas", and "What verification establishes".
-Run: gofmt -l . (ignore vendor/), go vet -mod=vendor ., go test -mod=vendor ./... and report failures as findings with their output.
+Run: make check (gofmt, go vet, golangci-lint with .golangci.yml, go test) and report each failure as a finding with its output.
+Also flag bare //nolint comments, //nolint without a reason, and edits to .golangci.yml that weaken it.
 Check: go.mod's go line <= 1.27.3; nakama-common and protobuf pins unchanged unless the nakama-upgrade procedure was followed; vendor/ consistent with go.mod;
 Dockerfile and local.yml still match what the code needs; pure rule functions have boundary tests. Do not run docker.`,
   },

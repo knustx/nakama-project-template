@@ -40,7 +40,15 @@ Ask for the Go module path (suggest `github.com/<owner>/<title>-server`). Then:
 - Change the `module` line in `go.mod`, every import of the old module path in `*.go`, and `go_package` in `api/*.proto` (and the generated `*.pb.go` import paths if they reference it).
 - Change `GOPRIVATE` in the `Dockerfile` to the new path.
 - In `docker-compose.yml`, rename `container_name` values from `template_nk_*` to `<title>_nk_*`.
-- Run `go vet -mod=vendor .`.
+- Run `make check`.
+- Configure the game's GitHub repository for `/land` (squash merges only, merged branches deleted):
+
+  ```bash
+  gh api -X PATCH repos/{owner}/{repo} -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false \
+    -F delete_branch_on_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
+  ```
+
+  `gh` fills in `{owner}/{repo}` from the current repository's remote. Repository settings aren't copied from the template, so this step is required.
 
 ## 5. Reference features
 
@@ -49,7 +57,7 @@ Offer to remove the template's reference features:
 - **Tic-tac-toe:** `match_handler.go`, `match_rpc.go`, `ai.go`, `api/xoxoapi.*`, and their registrations in `InitModule`.
 - **Daily reward:** `daily_rewards.go` and its registration. The core document and the `nakama-feature` skill point to it as the reference player command, so recommend keeping it until the game has its own command built on the same pattern.
 
-Remove only what the team agrees to, then run `go vet -mod=vendor .`.
+Remove only what the team agrees to, then run `make check`.
 
 ## 6. Report
 

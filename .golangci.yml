@@ -1,0 +1,43 @@
+# golangci-lint v2 configuration. Run through `make lint` (or `make check`).
+# Template-owned: change linters here in the template repository, not per game.
+version: "2"
+
+run:
+  modules-download-mode: vendor
+  tests: true
+
+linters:
+  default: none
+  enable:
+    - govet        # suspicious constructs (also run by `go vet`)
+    - staticcheck  # bugs, simplifications, deprecated APIs
+    - errcheck     # unchecked errors
+    - ineffassign  # assignments never used
+    - unused       # dead code
+    - gosec        # security issues
+    - revive       # style and naming
+  settings:
+    errcheck:
+      check-type-assertions: true
+    revive:
+      rules:
+        - name: exported
+          disabled: true   # plugin package: exported identifiers exist for Nakama, not for docs
+        - name: package-comments
+          disabled: true
+  exclusions:
+    generated: strict      # skips files marked "Code generated ... DO NOT EDIT" (api/*.pb.go)
+    paths:
+      - vendor/
+
+formatters:
+  enable:
+    - gofmt
+  exclusions:
+    generated: strict
+    paths:
+      - vendor/
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

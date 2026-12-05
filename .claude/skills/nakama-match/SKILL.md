@@ -29,4 +29,4 @@ The reference is `match_handler.go` (lifecycle, label, op codes), `match_rpc.go`
 
 ## Check and report
 
-`go vet -mod=vendor .` and unit tests for the pure parts (win checks, input validation, state transitions). Only a socket client against a running server proves join, input, and broadcast behavior: offer `/nakama-verify` and say plainly if it wasn't run.
+`make check`, with unit tests for the pure parts (win checks, input validation, state transitions). Only a socket client against a running server proves join, input, and broadcast behavior: offer `/nakama-verify` and say plainly if it wasn't run.

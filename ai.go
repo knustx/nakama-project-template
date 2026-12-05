@@ -96,7 +96,8 @@ func (m *MatchHandler) aiTurn(s *MatchState) error {
 		return nil
 	}
 
-	rawMove, err := m.marshaler.Marshal(&api.Move{Position: int32(empty[s.random.Intn(len(empty))])})
+	position := empty[s.random.Intn(len(empty))]                              // a board index, 0-8
+	rawMove, err := m.marshaler.Marshal(&api.Move{Position: int32(position)}) //nolint:gosec // G115: position is a board index and cannot overflow int32
 	if err != nil {
 		return fmt.Errorf("failed to marshal AI move: %w", err)
 	}

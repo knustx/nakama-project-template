@@ -12,4 +12,4 @@ This repository is the Nakama Go server for **<Title>**, a <genre> game. It was 
 
 ## Working on a feature
 
-Use the `nakama-build` workflow for a whole feature, or follow the `nakama-feature` skill and the genre's skills directly. Run the checks that don't need Docker (`go vet -mod=vendor .`, `go test -mod=vendor ./...`). Offer `/nakama-verify` for runtime verification rather than starting containers.
+Use the `nakama-build` workflow for a whole feature, or follow the `nakama-feature` skill and the genre's skills directly. Work on a `feature/<name>` branch, and pass `make check` before calling a change done (see the engineering rule). Offer `/nakama-verify` for runtime verification rather than starting containers.

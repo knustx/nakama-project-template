@@ -6,7 +6,7 @@ export const meta = {
     { title: 'Plan', detail: 'feature contract, records, rules, tests, and open decisions' },
     { title: 'Critique', detail: 'check the plan against core and genre rules' },
     { title: 'Implement', detail: 'write code and tests by following the listed skills' },
-    { title: 'Check', detail: 'gofmt, go vet, go test; fix until green' },
+    { title: 'Check', detail: 'make check; fix until green' },
     { title: 'Review', detail: 'nakama-review workflow' },
     { title: 'Fix', detail: 'resolve confirmed important findings' },
   ],
@@ -28,6 +28,7 @@ const PLAN_SCHEMA = {
     rules: { type: 'string', description: 'Pure rule functions with their signatures and invariants' },
     tests: { type: 'string', description: 'Boundary test cases' },
     files: { type: 'array', items: { type: 'string' } },
+    branch: { type: 'string', description: 'feature/<short-name> branch for this work' },
     gameDocUpdates: { type: 'string', description: 'Decisions to record in the game document, or empty' },
     openDecisions: {
       type: 'array',
@@ -43,7 +44,7 @@ const PLAN_SCHEMA = {
       },
     },
   },
-  required: ['summary', 'skills', 'contract', 'records', 'rules', 'tests', 'files', 'gameDocUpdates', 'openDecisions'],
+  required: ['summary', 'skills', 'contract', 'records', 'rules', 'tests', 'files', 'branch', 'gameDocUpdates', 'openDecisions'],
 }
 
 const CRITIQUE_SCHEMA = {
@@ -97,11 +98,12 @@ if (critique && critique.newBlockingDecisions.length) {
 phase('Implement')
 await agent(
   `Implement this plan in the repository.
+First, if the current git branch is master, create and switch to ${plan.branch}. Never commit; leave changes in the working tree.
 ${JSON.stringify(plan, null, 2)}
 ${critique && critique.mustFix.length ? `The plan review requires these corrections:\n- ${critique.mustFix.join('\n- ')}\n` : ''}
 Follow each listed skill's procedure (invoke it with the Skill tool or read .claude/skills/<name>/SKILL.md) and meet its "Done means" checklist.
 Write the boundary tests. Record the plan's gameDocUpdates in the game document if one is imported.
-Run go vet -mod=vendor . before finishing. Do not run docker. Return a short list of files changed.`,
+Run make check before finishing and fix what it reports (lint findings in code; //nolint only per the engineering rule). Do not run docker. Return a short list of files changed.`,
   { label: 'implement', phase: 'Implement' },
 )
 
@@ -109,14 +111,13 @@ phase('Check')
 let check = null
 for (let round = 1; round <= 3; round++) {
   check = await agent(
-    `Run from the repository root: gofmt -l . (ignore vendor/), go vet -mod=vendor ., go test -mod=vendor ./...
-Report pass=true only if gofmt lists nothing outside vendor/ and both commands succeed. Do not edit files. Do not run docker.`,
+    `Run make check from the repository root. Report pass=true only if it exits 0; otherwise put the failing output in output. Do not edit files. Do not run docker.`,
     { label: `check:${round}`, phase: 'Check', schema: CHECK_SCHEMA, effort: 'low' },
   )
   if (!check || check.pass) break
   if (round === 3) break
   await agent(
-    `Fix these failures without weakening tests or the feature's rules:
+    `Fix these failures without weakening tests, the feature's rules, or .golangci.yml:
 ${check.output}
 Do not run docker.`,
     { label: `check-fix:${round}`, phase: 'Check' },
@@ -139,13 +140,13 @@ let finalCheck = check
 if (important.length) {
   phase('Fix')
   await agent(
-    `Fix these confirmed review findings, then rerun go vet -mod=vendor . and go test -mod=vendor ./...:
+    `Fix these confirmed review findings, then rerun make check:
 ${important.map((f) => `- ${f.file}:${f.line} [${f.lens}] ${f.problem} — fix: ${f.fix}`).join('\n')}
 Do not run docker.`,
     { label: 'fix-findings', phase: 'Fix' },
   )
   finalCheck = await agent(
-    `Run gofmt -l . (ignore vendor/), go vet -mod=vendor ., go test -mod=vendor ./... and report. Do not edit files.`,
+    `Run make check and report pass=true only if it exits 0. Do not edit files.`,
     { label: 'check:final', phase: 'Fix', schema: CHECK_SCHEMA, effort: 'low' },
   )
 }
@@ -158,5 +159,7 @@ return {
   reviewFindingsFixed: important.length,
   remainingNits: ((review && review.confirmed) || []).filter((f) => f.severity !== 'important'),
   reviewRan: Boolean(review),
-  verification: 'vet and unit tests only; runtime verification needs /nakama-verify',
+  branch: plan.branch,
+  verification: 'make check only; runtime verification needs /nakama-verify',
+  next: 'review the diff, then /land to commit, push, open the PR, wait for CI, and squash-merge',
 }
