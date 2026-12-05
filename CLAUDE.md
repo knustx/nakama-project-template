@@ -15,5 +15,5 @@ Claude Code assets live in `.claude/`:
 - `skills/`: procedures.
 - `workflows/`: multi-agent build and review.
 - `agents/`: a runtime expert and a reviewer, both with project memory in `agent-memory/`.
-- `rules/`: path-scoped guidance for pinned files and protobuf definitions.
+- `rules/`: the engineering workflow (always loaded), plus path-scoped guidance for pinned files and protobuf definitions.
 - `settings.json`: permissions, plus a gofmt hook.

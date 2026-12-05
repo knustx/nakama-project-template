@@ -89,9 +89,7 @@ Keep a single hook with one collection set, and extend the set instead of regist
 
 ## 6. Check and report
 
-1. `gofmt -l .` shows nothing outside `vendor/`. The project hook formats edited Go files automatically.
-2. `go vet -mod=vendor .`
-3. `go test -mod=vendor ./...`
+Run `make check` (gofmt, vet, golangci-lint, tests). Fix lint findings in the code, following the engineering rule's `//nolint` policy.
 
 Report which levels you ran, using the core document's verification table. Runtime verification needs Docker: offer `/nakama-verify` instead of running containers yourself.
 
@@ -103,4 +101,4 @@ Report which levels you ran, using the core document's verification table. Runti
 - [ ] Server-owned records use write permission 0, and client writes are blocked by a hook.
 - [ ] Side effects happen only after the commit.
 - [ ] Registered in `InitModule`, with the error returned.
-- [ ] vet and tests pass, and the verification level is reported.
+- [ ] `make check` passes, and the verification level is reported.

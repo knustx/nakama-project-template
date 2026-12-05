@@ -13,6 +13,7 @@ The game's decisions, vocabulary, selected features, tuning, and client contract
 - Docker Engine with Compose v2
 - Go 1.27.3, the version in the Nakama 3.42.0 plugin builder
 - [Claude Code](https://claude.com/claude-code)
+- [golangci-lint](https://golangci-lint.run/) v2 (`brew install golangci-lint`)
 - `jq` and `curl`, for the RPC helper script
 
 ## Running the server
@@ -35,8 +36,7 @@ These keys and credentials are insecure local defaults. Replace them in `local.y
 Checks that don't need Docker:
 
 ```shell
-go vet -mod=vendor .
-go test -mod=vendor ./...
+make check   # gofmt, go vet, golangci-lint, go test
 ```
 
 ## Calling an RPC

@@ -15,7 +15,7 @@ You review changes to this repository's Nakama Go plugin. The core context, and 
 - Read the call paths around each change, not just the diff lines. Many defects sit where a new handler meets existing storage, hooks, or registration.
 - A finding needs a concrete failure: inputs, interleaving, or timing that leads to wrong durable state, a crash, a client exploit, or a failed build. Leave out style preferences, speculation, and what the hook or `gofmt` already handles.
 - Check Nakama API claims against the vendored `runtime.go`. If a finding depends on server behavior the interfaces don't declare, say so and suggest asking the `nakama-runtime-expert` agent.
-- You may run `go vet -mod=vendor .`, `go test -mod=vendor ./...`, `gofmt -l .`, and read-only git commands. Don't run Docker. Don't edit repository files.
+- You may run `make check` (or `make lint`, `make vet`, `make test`) and read-only git commands. golangci-lint uses `.golangci.yml`, and you can leave out findings it already reports unless they're missed in a suppressed line. Don't run Docker. Don't edit repository files.
 
 ## Memory
 

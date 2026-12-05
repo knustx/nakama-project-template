@@ -40,7 +40,7 @@ Ask for the Go module path (suggest `github.com/<owner>/<title>-server`). Then:
 - Change the `module` line in `go.mod`, every import of the old module path in `*.go`, and `go_package` in `api/*.proto` (and the generated `*.pb.go` import paths if they reference it).
 - Change `GOPRIVATE` in the `Dockerfile` to the new path.
 - In `docker-compose.yml`, rename `container_name` values from `template_nk_*` to `<title>_nk_*`.
-- Run `go vet -mod=vendor .`.
+- Run `make check`.
 
 ## 5. Reference features
 
@@ -49,7 +49,7 @@ Offer to remove the template's reference features:
 - **Tic-tac-toe:** `match_handler.go`, `match_rpc.go`, `ai.go`, `api/xoxoapi.*`, and their registrations in `InitModule`.
 - **Daily reward:** `daily_rewards.go` and its registration. The core document and the `nakama-feature` skill point to it as the reference player command, so recommend keeping it until the game has its own command built on the same pattern.
 
-Remove only what the team agrees to, then run `go vet -mod=vendor .`.
+Remove only what the team agrees to, then run `make check`.
 
 ## 6. Report
 

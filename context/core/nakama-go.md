@@ -47,8 +47,8 @@ Nakama opens the plugin and calls `InitModule(ctx, logger, db, nk, initializer)`
 
 | Purpose | Command | Notes |
 | --- | --- | --- |
-| Type-check on the host | `go vet -mod=vendor .` | Fast and safe. A host `go build` of the package fails with `function main is undeclared`, which is expected for a plugin. |
-| Unit tests | `go test -mod=vendor ./...` | Rule functions with an injected `now` belong here. |
+| All host checks | `make check` | gofmt, `go vet`, golangci-lint (`.golangci.yml`), and `go test`, all with `-mod=vendor`. This is the gate for every change (see the engineering rule). |
+| One check | `make fmt`, `make vet`, `make lint`, `make test` | A host `go build` of the package fails with `function main is undeclared`, which is expected for a plugin. |
 | Build and run the stack | `docker compose up -d --build nakama` | Builds with the pinned toolchain. Run it only when the user wants runtime verification (see the `nakama-verify` skill). |
 | Startup log | `docker compose logs nakama` | Registration lines, init errors, and `Startup done`. |
 | Wipe the local database | `docker compose down -v` | Destroys local data. |
@@ -112,8 +112,7 @@ Nakama has no job scheduler. Recurring or deadline-driven work is a goroutine th
 
 | Check | Establishes | Does not establish |
 | --- | --- | --- |
-| `go vet -mod=vendor .` | The package type-checks against the vendored interfaces | That the plugin builds with the pinned toolchain |
-| `go test -mod=vendor ./...` | Rule functions behave across boundaries and time inputs | Storage atomicity, permissions, wire format |
+| `make check` | Formatting, type-checking against the vendored interfaces, lint, and rule-function tests across boundaries and time inputs | That the plugin builds with the pinned toolchain; storage atomicity, permissions, wire format |
 | Image build | The plugin compiles with the pinned builder | That Nakama loads it |
 | Startup log | Migrations ran and `InitModule` registered everything | That a client can call it |
 | Authenticated RPC or socket client | Dispatch, identity, payload format, durable effects | Behavior under concurrency unless tested for it |
@@ -131,6 +130,7 @@ Report which levels were run. A passing compile alone never shows that a feature
 | `new-game` | skill (user-invoked) | Creating a game document on a genre and recording its decisions |
 | `nakama-runtime-expert` | agent | Questions about pinned Nakama behavior the vendored interfaces don't settle. Delegate to it before relying on an unconfirmed statement in this document. It keeps confirmed facts in its project memory. |
 | `nakama-reviewer` | agent | A review of a change against this document and the active genre. It keeps recurring defect patterns in its project memory. |
+| `engineering` | rule | Always loaded: `feature/` branches, tests with code, `make check`, golangci-lint usage, `/ship` for PRs |
 | `pins-and-vendor`, `protobuf-api` | rules | Load automatically when `go.mod`, `vendor/`, the `Dockerfile`, or `api/` are touched |
 | `nakama-build` | workflow | Plan, implement, check, and review a feature end to end with subagents. Returns `needs_decisions` when the plan depends on the user's choices: ask, then rerun with `args.decisions`. |
 | `nakama-review` | workflow | Multi-lens review of a change against this document and the active genre, with adversarial verification |

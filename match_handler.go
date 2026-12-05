@@ -126,7 +126,7 @@ func (m *MatchHandler) MatchInit(ctx context.Context, logger runtime.Logger, db 
 	}
 
 	state := &MatchState{
-		random:    rand.New(rand.NewSource(time.Now().UnixNano())),
+		random:    rand.New(rand.NewSource(time.Now().UnixNano())), //nolint:gosec // G404: picks the AI's square; not security-sensitive
 		label:     label,
 		ai:        ai,
 		presences: make(map[string]runtime.Presence, 2),
@@ -142,7 +142,11 @@ func (m *MatchHandler) MatchInit(ctx context.Context, logger runtime.Logger, db 
 }
 
 func (m *MatchHandler) MatchJoinAttempt(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, dispatcher runtime.MatchDispatcher, tick int64, state interface{}, presence runtime.Presence, metadata map[string]string) (interface{}, bool, string) {
-	s := state.(*MatchState)
+	s, ok := state.(*MatchState)
+	if !ok {
+		logger.Error("match state has unexpected type %T", state)
+		return state, false, "match unavailable"
+	}
 
 	// Check if it's a user attempting to rejoin after a disconnect.
 	if presence, ok := s.presences[presence.GetUserId()]; ok {
@@ -167,7 +171,11 @@ func (m *MatchHandler) MatchJoinAttempt(ctx context.Context, logger runtime.Logg
 }
 
 func (m *MatchHandler) MatchJoin(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, dispatcher runtime.MatchDispatcher, tick int64, state interface{}, presences []runtime.Presence) interface{} {
-	s := state.(*MatchState)
+	s, ok := state.(*MatchState)
+	if !ok {
+		logger.Error("match state has unexpected type %T", state)
+		return nil
+	}
 	t := time.Now().UTC()
 
 	for _, presence := range presences {
@@ -225,7 +233,11 @@ func (m *MatchHandler) MatchJoin(ctx context.Context, logger runtime.Logger, db 
 }
 
 func (m *MatchHandler) MatchLeave(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, dispatcher runtime.MatchDispatcher, tick int64, state interface{}, presences []runtime.Presence) interface{} {
-	s := state.(*MatchState)
+	s, ok := state.(*MatchState)
+	if !ok {
+		logger.Error("match state has unexpected type %T", state)
+		return nil
+	}
 
 	for _, presence := range presences {
 		s.presences[presence.GetUserId()] = nil
@@ -252,7 +264,11 @@ func (m *MatchHandler) MatchLeave(ctx context.Context, logger runtime.Logger, db
 }
 
 func (m *MatchHandler) MatchLoop(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, dispatcher runtime.MatchDispatcher, tick int64, state interface{}, messages []runtime.MatchData) interface{} {
-	s := state.(*MatchState)
+	s, ok := state.(*MatchState)
+	if !ok {
+		logger.Error("match state has unexpected type %T", state)
+		return nil
+	}
 
 	if s.ConnectedCount()+s.joinsInProgress == 0 {
 		s.emptyTicks++
@@ -345,8 +361,8 @@ func (m *MatchHandler) MatchLoop(ctx context.Context, logger runtime.Logger, db 
 
 	// There's a game in progress. Check for input, update match state, and send messages to clients.
 	for _, message := range messages {
-		switch api.OpCode(message.GetOpCode()) {
-		case api.OpCode_OPCODE_MOVE:
+		switch message.GetOpCode() {
+		case int64(api.OpCode_OPCODE_MOVE):
 			mark := s.marks[message.GetUserId()]
 			if s.mark != mark {
 				// It is not this player's turn.
@@ -433,7 +449,7 @@ func (m *MatchHandler) MatchLoop(ctx context.Context, logger runtime.Logger, db 
 			} else {
 				_ = dispatcher.BroadcastMessage(int64(opCode), buf, nil, nil, true)
 			}
-		case api.OpCode_OPCODE_INVITE_AI:
+		case int64(api.OpCode_OPCODE_INVITE_AI):
 			if s.ai {
 				logger.Error("AI player is already playing")
 				continue
