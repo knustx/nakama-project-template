@@ -3,7 +3,7 @@ Nakama Project Template
 
 > An example project template on how to set up and write custom logic in Nakama server.
 
-The codebase shows a few simple gameplay features written in all three of the runtime framework languages supported by the server: Go, Lua, and TypeScript. The code shows how to read/write storage objects, send in-app notifications, parse JSON, update player wallets, and handle errors.
+The codebase shows a few simple gameplay features written in two of the runtime framework languages supported by the server: Go and TypeScript. The code shows how to read/write storage objects, send in-app notifications, parse JSON, update player wallets, and handle errors.
 
 For more documentation have a look at:
 
@@ -15,7 +15,7 @@ For more documentation have a look at:
 
 For a detailed guide on setting up TypeScript check out the [Setup page](https://heroiclabs.com/docs/nakama/server-framework/typescript-runtime/).
 
-__NOTE__ You can remove the Go, Lua or TypeScript code within this project to develop with just the single language you prefer.
+__NOTE__ You can remove the Go or TypeScript code within this project to develop with just the single language you prefer.
 
 ### Prerequisites
 
@@ -80,8 +80,8 @@ You can wipe the database and workspace with `docker compose down -v` to remove 
 
 A bunch of RPC IDs are registered with the server logic. A couple of these are:
 
-* "rewards" in Go or as "reward" in Lua.
-* "refreshes" in Go or as "refresh" in Lua.
+* "rewards" in Go.
+* "refreshes" in Go.
 
 To execute the RPC function with cURL generated a session token:
 
