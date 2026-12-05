@@ -52,7 +52,7 @@ The Nakama JavaScript entrypoint is generated at "build/index.js".
 
 ### Start
 
-The recommended workflow is to use Docker and the compose file to build and run the game server, database resources and tensorflow-serving (AI model server).
+The recommended workflow is to use Docker and the compose file to build and run the game server and database resources.
 
 ```shell
 docker compose up --build nakama
@@ -125,10 +125,9 @@ To join one of these matches check our [matchmaker documentation](https://heroic
 
 ### AI/ML model
 
-In addition to starting Nakama and database, `docker-compose.yml` file
-also defines the `tf` container, an instance of [TFX](https://www.tensorflow.org/tfx) (formerly known as `Tensorflow Serving`), a service to serve
-pre-trained machine learning models.
-The model itself is located in the [./model](./model) directory.
+The `tf` container in `docker-compose.yml` (an instance of [TFX](https://www.tensorflow.org/tfx), formerly known as `Tensorflow Serving`) is commented out.
+The game no longer uses it: the AI player just picks a random empty square.
+The old model is still in the [./model](./model) directory.
 
 ### Contribute
 

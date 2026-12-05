@@ -60,9 +60,8 @@ type MatchLabel struct {
 }
 
 type MatchHandler struct {
-	marshaler        *protojson.MarshalOptions
-	unmarshaler      *protojson.UnmarshalOptions
-	tfServingAddress string
+	marshaler   *protojson.MarshalOptions
+	unmarshaler *protojson.UnmarshalOptions
 }
 
 type MatchState struct {

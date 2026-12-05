@@ -13,7 +13,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 const aiUserId = "ai-user-id";
-const tfServingAddress = "http://tf:8501/v1/models/ttt:predict";
 let aiPresence = {
     userId: aiUserId,
     sessionId: "",
@@ -31,52 +30,17 @@ function aiMessage(code, data) {
         receiveTimeMs: Date.now(),
     };
 }
+// Play a random empty square. The move is queued to be consumed by the next loop run.
 function aiTurn(state, logger, nk) {
-    let aiCell = [1, 0];
-    let playerCell = [0, 1];
-    let undefCell = [0, 0];
-    // Convert board state into expected model format
-    let b = [
-        [undefCell, undefCell, undefCell],
-        [undefCell, undefCell, undefCell],
-        [undefCell, undefCell, undefCell],
-    ];
+    const empty = [];
     state.board.forEach((mark, idx) => {
-        const rowIdx = Math.floor(idx / 3);
-        const cellIdx = idx % 3;
-        if (mark === state.marks[aiUserId])
-            b[rowIdx][cellIdx] = aiCell;
-        else if (mark === null || mark === Mark.UNDEFINED)
-            b[rowIdx][cellIdx] = undefCell;
-        else
-            b[rowIdx][cellIdx] = playerCell;
+        if (mark === null || mark === Mark.UNDEFINED)
+            empty.push(idx);
     });
-    // Send the vectors to TF
-    let headers = { 'Accept': 'application/json' };
-    let resp = nk.httpRequest(tfServingAddress, 'post', headers, JSON.stringify({ instances: [b] }));
-    let body = JSON.parse(resp.body);
-    let predictions = [];
-    try {
-        predictions = body.predictions[0];
-    }
-    catch (error) {
-        logger.error("received unexpected TF response: %v: %v", error, body);
+    if (empty.length === 0)
         return;
-    }
-    // Find the index with the highest predicted value
-    let maxVal = -Infinity;
-    let aiMovePos = -1;
-    predictions.forEach((val, idx) => {
-        if (val > maxVal) {
-            maxVal = val;
-            aiMovePos = idx;
-        }
-    });
-    // Append message to m.messages to be consumed by the next loop run
-    if (aiMovePos > -1) {
-        let move = nk.stringToBinary(JSON.stringify({ position: aiMovePos }));
-        state.aiMessage = aiMessage(OpCode.MOVE, move);
-    }
+    const position = empty[Math.floor(Math.random() * empty.length)];
+    state.aiMessage = aiMessage(OpCode.MOVE, nk.stringToBinary(JSON.stringify({ position: position })));
 }
 
 "use strict";
