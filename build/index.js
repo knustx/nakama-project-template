@@ -12,9 +12,9 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-var aiUserId = "ai-user-id";
-var tfServingAddress = "http://tf:8501/v1/models/ttt:predict";
-var aiPresence = {
+const aiUserId = "ai-user-id";
+const tfServingAddress = "http://tf:8501/v1/models/ttt:predict";
+let aiPresence = {
     userId: aiUserId,
     sessionId: "",
     username: aiUserId,
@@ -32,18 +32,18 @@ function aiMessage(code, data) {
     };
 }
 function aiTurn(state, logger, nk) {
-    var aiCell = [1, 0];
-    var playerCell = [0, 1];
-    var undefCell = [0, 0];
+    let aiCell = [1, 0];
+    let playerCell = [0, 1];
+    let undefCell = [0, 0];
     // Convert board state into expected model format
-    var b = [
+    let b = [
         [undefCell, undefCell, undefCell],
         [undefCell, undefCell, undefCell],
         [undefCell, undefCell, undefCell],
     ];
-    state.board.forEach(function (mark, idx) {
-        var rowIdx = Math.floor(idx / 3);
-        var cellIdx = idx % 3;
+    state.board.forEach((mark, idx) => {
+        const rowIdx = Math.floor(idx / 3);
+        const cellIdx = idx % 3;
         if (mark === state.marks[aiUserId])
             b[rowIdx][cellIdx] = aiCell;
         else if (mark === null || mark === Mark.UNDEFINED)
@@ -52,10 +52,10 @@ function aiTurn(state, logger, nk) {
             b[rowIdx][cellIdx] = playerCell;
     });
     // Send the vectors to TF
-    var headers = { 'Accept': 'application/json' };
-    var resp = nk.httpRequest(tfServingAddress, 'post', headers, JSON.stringify({ instances: [b] }));
-    var body = JSON.parse(resp.body);
-    var predictions = [];
+    let headers = { 'Accept': 'application/json' };
+    let resp = nk.httpRequest(tfServingAddress, 'post', headers, JSON.stringify({ instances: [b] }));
+    let body = JSON.parse(resp.body);
+    let predictions = [];
     try {
         predictions = body.predictions[0];
     }
@@ -64,9 +64,9 @@ function aiTurn(state, logger, nk) {
         return;
     }
     // Find the index with the highest predicted value
-    var maxVal = -Infinity;
-    var aiMovePos = -1;
-    predictions.forEach(function (val, idx) {
+    let maxVal = -Infinity;
+    let aiMovePos = -1;
+    predictions.forEach((val, idx) => {
         if (val > maxVal) {
             maxVal = val;
             aiMovePos = idx;
@@ -74,10 +74,12 @@ function aiTurn(state, logger, nk) {
     });
     // Append message to m.messages to be consumed by the next loop run
     if (aiMovePos > -1) {
-        var move = nk.stringToBinary(JSON.stringify({ position: aiMovePos }));
+        let move = nk.stringToBinary(JSON.stringify({ position: aiMovePos }));
         state.aiMessage = aiMessage(OpCode.MOVE, move);
     }
 }
+
+"use strict";
 // Copyright 2020 The Nakama Authors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -91,22 +93,24 @@ function aiTurn(state, logger, nk) {
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-var rpcIdRewards = 'rewards_js';
-var rpcIdFindMatch = 'find_match_js';
+const rpcIdRewards = 'rewards_js';
+const rpcIdFindMatch = 'find_match_js';
 function InitModule(ctx, logger, nk, initializer) {
     initializer.registerRpc(rpcIdRewards, rpcReward);
     initializer.registerRpc(rpcIdFindMatch, rpcFindMatch);
     initializer.registerMatch(moduleName, {
-        matchInit: matchInit,
-        matchJoinAttempt: matchJoinAttempt,
-        matchJoin: matchJoin,
-        matchLeave: matchLeave,
-        matchLoop: matchLoop,
-        matchTerminate: matchTerminate,
-        matchSignal: matchSignal,
+        matchInit,
+        matchJoinAttempt,
+        matchJoin,
+        matchLeave,
+        matchLoop,
+        matchTerminate,
+        matchSignal,
     });
     logger.info('JavaScript logic loaded.');
 }
+
+"use strict";
 // Copyright 2020 The Nakama Authors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -143,7 +147,7 @@ function rpcReward(context, logger, nk, payload) {
     var dailyReward = {
         lastClaimUnix: 0,
     };
-    objects.forEach(function (object) {
+    objects.forEach(object => {
         if (object.key == 'daily') {
             dailyReward = object.value;
         }
@@ -208,6 +212,8 @@ function rpcReward(context, logger, nk, payload) {
 function msecToSec(n) {
     return Math.floor(n / 1000);
 }
+
+"use strict";
 var Mark;
 (function (Mark) {
     Mark[Mark["UNDEFINED"] = 0] = "UNDEFINED";
@@ -232,6 +238,8 @@ var OpCode;
     // Invite AI player to join instead of the opponent who left the game.
     OpCode[OpCode["INVITE_AI"] = 7] = "INVITE_AI";
 })(OpCode || (OpCode = {}));
+
+"use strict";
 // Copyright 2020 The Nakama Authors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -245,13 +253,13 @@ var OpCode;
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-var moduleName = "tic-tac-toe_js";
-var tickRate = 5;
-var maxEmptySec = 30;
-var delaybetweenGamesSec = 5;
-var turnTimeFastSec = 10;
-var turnTimeNormalSec = 20;
-var winningPositions = [
+const moduleName = "tic-tac-toe_js";
+const tickRate = 5;
+const maxEmptySec = 30;
+const delaybetweenGamesSec = 5;
+const turnTimeFastSec = 10;
+const turnTimeNormalSec = 20;
+const winningPositions = [
     [0, 1, 2],
     [3, 4, 5],
     [6, 7, 8],
@@ -261,17 +269,17 @@ var winningPositions = [
     [0, 4, 8],
     [2, 4, 6],
 ];
-var matchInit = function (ctx, logger, nk, params) {
-    var fast = !!params['fast'];
-    var ai = !!params['ai'];
-    var label = {
+let matchInit = function (ctx, logger, nk, params) {
+    const fast = !!params['fast'];
+    const ai = !!params['ai'];
+    let label = {
         open: 1,
         fast: 0,
     };
     if (fast) {
         label.fast = 1;
     }
-    var state = {
+    let state = {
         label: label,
         emptyTicks: 0,
         presences: {},
@@ -292,12 +300,12 @@ var matchInit = function (ctx, logger, nk, params) {
     }
     logger.debug('Match init: tickRate: %d, fast: %t, ai: %t', tickRate, fast, ai);
     return {
-        state: state,
-        tickRate: tickRate,
+        state,
+        tickRate,
         label: JSON.stringify(label),
     };
 };
-var matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
+let matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, presence, metadata) {
     // Check if it's a user attempting to rejoin after a disconnect.
     if (presence.userId in state.presences) {
         if (state.presences[presence.userId] === null) {
@@ -328,21 +336,20 @@ var matchJoinAttempt = function (ctx, logger, nk, dispatcher, tick, state, prese
     // New player attempting to connect.
     state.joinsInProgress++;
     return {
-        state: state,
+        state,
         accept: true,
     };
 };
-var matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
-    var t = msecToSec(Date.now());
-    for (var _i = 0, presences_1 = presences; _i < presences_1.length; _i++) {
-        var presence = presences_1[_i];
+let matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
+    const t = msecToSec(Date.now());
+    for (const presence of presences) {
         state.emptyTicks = 0;
         state.presences[presence.userId] = presence;
         state.joinsInProgress--;
         // Check if we must send a message to this user to update them on the current game state.
         if (state.playing) {
             // There's a game still currently in progress, the player is re-joining after a disconnect. Give them a state update.
-            var update = {
+            let update = {
                 board: state.board,
                 mark: state.mark,
                 deadline: t + Math.floor(state.deadlineRemainingTicks / tickRate),
@@ -354,7 +361,7 @@ var matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
             logger.debug('player %s rejoined game', presence.userId);
             // There's no game in progress but we still have a completed game that the user was part of.
             // They likely disconnected before the game ended, and have since forfeited because they took too long to return.
-            var done = {
+            let done = {
                 board: state.board,
                 winner: state.winner,
                 winnerPositions: state.winnerPositions,
@@ -367,19 +374,18 @@ var matchJoin = function (ctx, logger, nk, dispatcher, tick, state, presences) {
     // Check if match was open to new players, but should now be closed.
     if (Object.keys(state.presences).length >= 2 && state.label.open != 0) {
         state.label.open = 0;
-        var labelJSON = JSON.stringify(state.label);
+        const labelJSON = JSON.stringify(state.label);
         dispatcher.matchLabelUpdate(labelJSON);
     }
-    return { state: state };
+    return { state };
 };
-var matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) {
-    for (var _i = 0, presences_2 = presences; _i < presences_2.length; _i++) {
-        var presence = presences_2[_i];
+let matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) {
+    for (let presence of presences) {
         logger.info("Player: %s left match: %s.", presence.userId, ctx.matchId);
         state.presences[presence.userId] = null;
     }
-    var humanPlayersRemaining = [];
-    Object.keys(state.presences).forEach(function (userId) {
+    let humanPlayersRemaining = [];
+    Object.keys(state.presences).forEach((userId) => {
         if (userId !== aiUserId && state.presences[userId] !== null)
             humanPlayersRemaining.push(state.presences[userId]);
     });
@@ -391,9 +397,9 @@ var matchLeave = function (ctx, logger, nk, dispatcher, tick, state, presences) 
         delete (state.presences[aiUserId]);
         state.ai = false;
     }
-    return { state: state };
+    return { state };
 };
-var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
+let matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
     var _a;
     logger.debug('Running match loop. Tick: %d', tick);
     if (connectedPlayers(state) + state.joinsInProgress === 0) {
@@ -404,11 +410,11 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
             return null;
         }
     }
-    var t = msecToSec(Date.now());
+    let t = msecToSec(Date.now());
     // If there's no game in progress check if we can (and should) start one!
     if (!state.playing) {
         // Between games any disconnected users are purged, there's no in-progress game for them to return to anyway.
-        for (var userID in state.presences) {
+        for (let userID in state.presences) {
             if (state.presences[userID] === null) {
                 delete state.presences[userID];
             }
@@ -416,24 +422,24 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
         // Check if we need to update the label so the match now advertises itself as open to join.
         if (Object.keys(state.presences).length < 2 && state.label.open != 1) {
             state.label.open = 1;
-            var labelJSON = JSON.stringify(state.label);
+            let labelJSON = JSON.stringify(state.label);
             dispatcher.matchLabelUpdate(labelJSON);
         }
         // Check if we have enough players to start a game.
         if (Object.keys(state.presences).length < 2) {
-            return { state: state };
+            return { state };
         }
         // Check if enough time has passed since the last game.
         if (state.nextGameRemainingTicks > 0) {
             state.nextGameRemainingTicks--;
-            return { state: state };
+            return { state };
         }
         // We can start a game! Set up the game state and assign the marks to each player.
         state.playing = true;
         state.board = [null, null, null, null, null, null, null, null, null];
         state.marks = {};
-        var marks_1 = [Mark.X, Mark.O];
-        Object.keys(state.presences).forEach(function (userId) {
+        let marks = [Mark.X, Mark.O];
+        Object.keys(state.presences).forEach(userId => {
             var _a;
             if (state.ai) {
                 if (userId === aiUserId) {
@@ -444,7 +450,7 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
                 }
             }
             else {
-                state.marks[userId] = (_a = marks_1.shift()) !== null && _a !== void 0 ? _a : null;
+                state.marks[userId] = (_a = marks.shift()) !== null && _a !== void 0 ? _a : null;
             }
         });
         state.mark = Mark.X;
@@ -453,31 +459,32 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
         state.deadlineRemainingTicks = calculateDeadlineTicks(state.label);
         state.nextGameRemainingTicks = 0;
         // Notify the players a new game has started.
-        var msg = {
+        let msg = {
             board: state.board,
             marks: state.marks,
             mark: state.mark,
             deadline: t + Math.floor(state.deadlineRemainingTicks / tickRate),
         };
         dispatcher.broadcastMessage(OpCode.START, JSON.stringify(msg));
-        return { state: state };
+        return { state };
     }
     if (state.aiMessage !== null) {
         messages.push(state.aiMessage);
         state.aiMessage = null;
     }
-    var _loop_1 = function (message) {
+    // There's a game in progress. Check for input, update match state, and send messages to clientstate.
+    for (const message of messages) {
         switch (message.opCode) {
             case OpCode.MOVE:
-                var mark = (_a = state.marks[message.sender.userId]) !== null && _a !== void 0 ? _a : null;
+                let mark = (_a = state.marks[message.sender.userId]) !== null && _a !== void 0 ? _a : null;
                 logger.debug('Received move message from user: %s (mark: %s)', message.sender.userId, mark === Mark.X ? 'X' : 'O');
-                var sender = message.sender.userId == aiUserId ? null : [message.sender];
+                let sender = message.sender.userId == aiUserId ? null : [message.sender];
                 if (mark === null || state.mark != mark) {
                     // It is not this player's turn.
                     dispatcher.broadcastMessage(OpCode.REJECTED, null, sender);
-                    return "continue";
+                    continue;
                 }
-                var msg = {};
+                let msg = {};
                 try {
                     msg = JSON.parse(nk.binaryToString(message.data));
                 }
@@ -485,19 +492,19 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
                     // Client sent bad data.
                     dispatcher.broadcastMessage(OpCode.REJECTED, null, sender);
                     logger.debug('Bad data received: %v', error);
-                    return "continue";
+                    continue;
                 }
                 if (state.board[msg.position]) {
                     // Client sent a position outside the board, or one that has already been played.
                     dispatcher.broadcastMessage(OpCode.REJECTED, null, sender);
-                    return "continue";
+                    continue;
                 }
                 // Update the game state.
                 state.board[msg.position] = mark;
                 state.mark = mark === Mark.O ? Mark.X : Mark.O;
                 state.deadlineRemainingTicks = calculateDeadlineTicks(state.label);
                 // Check if game is over through a winning move.
-                var _b = winCheck(state.board, mark), winner = _b[0], winningPos = _b[1];
+                const [winner, winningPos] = winCheck(state.board, mark);
                 if (winner) {
                     state.winner = mark;
                     state.winnerPositions = winningPos;
@@ -506,59 +513,59 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
                     state.nextGameRemainingTicks = delaybetweenGamesSec * tickRate;
                 }
                 // Check if game is over because no more moves are possible.
-                var tie = state.board.every(function (v) { return v !== null; });
+                let tie = state.board.every(v => v !== null);
                 if (tie) {
                     // Update state to reflect the tie, and schedule the next game.
                     state.playing = false;
                     state.deadlineRemainingTicks = 0;
                     state.nextGameRemainingTicks = delaybetweenGamesSec * tickRate;
                 }
-                var opCode = void 0;
-                var outgoingMsg = void 0;
+                let opCode;
+                let outgoingMsg;
                 if (state.playing) {
                     opCode = OpCode.UPDATE;
-                    var msg_1 = {
+                    let msg = {
                         board: state.board,
                         mark: state.mark,
                         deadline: t + Math.floor(state.deadlineRemainingTicks / tickRate),
                     };
-                    outgoingMsg = msg_1;
+                    outgoingMsg = msg;
                 }
                 else {
                     opCode = OpCode.DONE;
-                    var msg_2 = {
+                    let msg = {
                         board: state.board,
                         winner: state.winner,
                         winnerPositions: state.winnerPositions,
                         nextGameStart: t + Math.floor(state.nextGameRemainingTicks / tickRate),
                     };
-                    outgoingMsg = msg_2;
+                    outgoingMsg = msg;
                 }
                 dispatcher.broadcastMessage(opCode, JSON.stringify(outgoingMsg));
                 break;
             case OpCode.INVITE_AI:
                 if (state.ai) {
                     logger.error('AI player is already playing');
-                    return "continue";
+                    continue;
                 }
-                var activePlayers_1 = [];
-                Object.keys(state.presences).forEach(function (userId) {
-                    var p = state.presences[userId];
+                let activePlayers = [];
+                Object.keys(state.presences).forEach((userId) => {
+                    let p = state.presences[userId];
                     if (p === null) {
                         delete state.presences[userId];
                     }
                     else {
-                        activePlayers_1.push(p);
+                        activePlayers.push(p);
                     }
                 });
-                logger.debug('active users: %d', activePlayers_1.length);
-                if (activePlayers_1.length != 1) {
+                logger.debug('active users: %d', activePlayers.length);
+                if (activePlayers.length != 1) {
                     logger.error('one active player is required to enable AI mode');
-                    return "continue";
+                    continue;
                 }
                 state.ai = true;
                 state.presences[aiUserId] = aiPresence;
-                if (state.marks[activePlayers_1[0].userId] == Mark.O) {
+                if (state.marks[activePlayers[0].userId] == Mark.O) {
                     state.marks[aiUserId] = Mark.X;
                 }
                 else {
@@ -571,11 +578,6 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
                 dispatcher.broadcastMessage(OpCode.REJECTED, null, [message.sender]);
                 logger.error('Unexpected opcode received: %d', message.opCode);
         }
-    };
-    // There's a game in progress. Check for input, update match state, and send messages to clientstate.
-    for (var _i = 0, messages_1 = messages; _i < messages_1.length; _i++) {
-        var message = messages_1[_i];
-        _loop_1(message);
     }
     // Keep track of the time remaining for the player to submit their move. Idle players forfeit.
     if (state.playing) {
@@ -586,7 +588,7 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
             state.winner = state.mark === Mark.O ? Mark.X : Mark.O;
             state.deadlineRemainingTicks = 0;
             state.nextGameRemainingTicks = delaybetweenGamesSec * tickRate;
-            var msg = {
+            let msg = {
                 board: state.board,
                 winner: state.winner,
                 nextGameStart: t + Math.floor(state.nextGameRemainingTicks / tickRate),
@@ -599,13 +601,13 @@ var matchLoop = function (ctx, logger, nk, dispatcher, tick, state, messages) {
     if (state.ai && state.mark === state.marks[aiUserId]) {
         aiTurn(state, logger, nk);
     }
-    return { state: state };
+    return { state };
 };
-var matchTerminate = function (ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
-    return { state: state };
+let matchTerminate = function (ctx, logger, nk, dispatcher, tick, state, graceSeconds) {
+    return { state };
 };
-var matchSignal = function (ctx, logger, nk, dispatcher, tick, state) {
-    return { state: state };
+let matchSignal = function (ctx, logger, nk, dispatcher, tick, state) {
+    return { state };
 };
 function calculateDeadlineTicks(l) {
     if (l.fast === 1) {
@@ -616,8 +618,7 @@ function calculateDeadlineTicks(l) {
     }
 }
 function winCheck(board, mark) {
-    for (var _i = 0, winningPositions_1 = winningPositions; _i < winningPositions_1.length; _i++) {
-        var wp = winningPositions_1[_i];
+    for (let wp of winningPositions) {
         if (board[wp[0]] === mark &&
             board[wp[1]] === mark &&
             board[wp[2]] === mark) {
@@ -627,15 +628,16 @@ function winCheck(board, mark) {
     return [false, null];
 }
 function connectedPlayers(s) {
-    var count = 0;
-    for (var _i = 0, _a = Object.keys(s.presences); _i < _a.length; _i++) {
-        var p = _a[_i];
+    let count = 0;
+    for (const p of Object.keys(s.presences)) {
         if (s.presences[p] !== null) {
             count++;
         }
     }
     return count;
 }
+
+"use strict";
 // Copyright 2020 The Nakama Authors
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -649,14 +651,14 @@ function connectedPlayers(s) {
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-var rpcFindMatch = function (ctx, logger, nk, payload) {
+let rpcFindMatch = function (ctx, logger, nk, payload) {
     if (!ctx.userId) {
         throw Error('No user ID in context');
     }
     if (!payload) {
         throw Error('Expects payload.');
     }
-    var request = {};
+    let request = {};
     try {
         request = JSON.parse(payload);
     }
@@ -665,23 +667,23 @@ var rpcFindMatch = function (ctx, logger, nk, payload) {
         throw error;
     }
     if (request.ai) {
-        var matchId = nk.matchCreate(moduleName, { fast: request.fast, ai: true });
-        var res_1 = { matchIds: [matchId] };
-        return JSON.stringify(res_1);
+        let matchId = nk.matchCreate(moduleName, { fast: request.fast, ai: true });
+        let res = { matchIds: [matchId] };
+        return JSON.stringify(res);
     }
-    var matches;
+    let matches;
     try {
-        var query = "+label.open:1 +label.fast:".concat(request.fast ? 1 : 0);
+        const query = `+label.open:1 +label.fast:${request.fast ? 1 : 0}`;
         matches = nk.matchList(10, true, null, null, 1, query);
     }
     catch (error) {
         logger.error('Error listing matches: %v', error);
         throw error;
     }
-    var matchIds = [];
+    let matchIds = [];
     if (matches.length > 0) {
         // There are one or more ongoing matches the user could join.
-        matchIds = matches.map(function (m) { return m.matchId; });
+        matchIds = matches.map(m => m.matchId);
     }
     else {
         // No available matches found, create a new one.
@@ -693,6 +695,6 @@ var rpcFindMatch = function (ctx, logger, nk, payload) {
             throw error;
         }
     }
-    var res = { matchIds: matchIds };
+    let res = { matchIds };
     return JSON.stringify(res);
 };

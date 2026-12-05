@@ -23,7 +23,7 @@ The codebase requires these development tools:
 
 * Go compiler and runtime: 1.15.2 or greater.
 * Docker Engine: 19.0.0 or greater.
-* Node v14 (active LTS) or greater.
+* Node v16.20.0 or greater.
 * Basic UNIX tools or knowledge on the Windows equivalents.
 
 ### Go Dependencies
@@ -42,13 +42,13 @@ The project uses NPM to manage dependencies which can be installed as normal:
 npm install
 ```
 
-Before you start the server you can transpile the TypeScript code to JavaScript code with the TypeScript compiler:
+Before you start the server you can compile and bundle the TypeScript code:
 
 ```shell
-npx tsc
+npm run build
 ```
 
-The bundled JavaScript code output can be found in "build/index.js".
+The Nakama JavaScript entrypoint is generated at "build/index.js".
 
 ### Start
 

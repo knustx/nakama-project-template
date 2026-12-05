@@ -4,6 +4,7 @@
   "description": "An example project on how to set up and write custom logic in TypeScript for Nakama server.",
   "main": "build/index.js",
   "scripts": {
+    "build": "tsc && node scripts/bundle.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "repository": {
@@ -23,6 +24,6 @@
     "nakama-runtime": "github:heroiclabs/nakama-common#master"
   },
   "devDependencies": {
-    "typescript": "^4.5.4"
+    "typescript": "^7.0.2"
   }
 }

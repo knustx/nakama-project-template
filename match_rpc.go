@@ -20,7 +20,7 @@ import (
 	"fmt"
 
 	"github.com/heroiclabs/nakama-common/runtime"
-	"github.com/heroiclabs/nakama-project-template/api"
+	"github.com/knustx/nakama-project-template/api"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 

@@ -25,7 +25,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/heroiclabs/nakama-common/runtime"
-	"github.com/heroiclabs/nakama-project-template/api"
+	"github.com/knustx/nakama-project-template/api"
 )
 
 const (

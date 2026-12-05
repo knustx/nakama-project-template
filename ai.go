@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/heroiclabs/nakama-common/runtime"
-	"github.com/heroiclabs/nakama-project-template/api"
+	"github.com/knustx/nakama-project-template/api"
 )
 
 const aiUserId = "ai-user-id"

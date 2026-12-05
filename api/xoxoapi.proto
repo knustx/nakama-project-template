@@ -17,7 +17,7 @@ syntax = "proto3";
 // The realtime protocol for the template match engine.
 package api;
 
-option go_package = "github.com/heroiclabs/nakama-project-template/api";
+option go_package = "github.com/knustx/nakama-project-template/api";
 
 // The marks available in the game.
 enum Mark {

@@ -8,11 +8,11 @@
     "./match_rpc.ts"
   ],
   "compilerOptions": {
-    "target": "es5",
-    "typeRoots": [
-      "./node_modules"
+    "target": "es6",
+    "types": [
+      "nakama-runtime"
     ],
-    "outFile": "./build/index.js",
+    "outDir": "./build/tsc",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
