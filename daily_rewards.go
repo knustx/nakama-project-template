@@ -18,16 +18,34 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/heroiclabs/nakama-common/runtime"
+	"errors"
 	"time"
+
+	"github.com/heroiclabs/nakama-common/runtime"
 )
 
-// A daily reward storage object for a user.
+const (
+	rewardCollection     = "reward"
+	rewardKeyDaily       = "daily"
+	dailyRewardCoins     = 500
+	dailyRewardMaxWrites = 3
+
+	notificationCodeDailyReward = 1001
+)
+
+// dailyReward is the player's claim record. It is server-writable only, so a
+// client cannot reset its own claim time through the storage API.
 type dailyReward struct {
-	LastClaimUnix int64 `json:"last_claim_unix"` // The last time the user claimed the reward in UNIX time.
+	LastClaimUnix int64 `json:"last_claim_unix"`
 }
 
-// Fetch daily reward for the player. If a new reward is available send it to the player over a notification.
+// rpcRewards grants the daily reward at most once per UTC day.
+//
+// The claim record and the wallet credit commit together in one MultiUpdate.
+// The claim write is version-checked ("*" when no record exists yet), so two
+// concurrent calls cannot both grant the reward: the loser reloads, sees the
+// claim, and returns zero coins. The notification is sent only after the commit;
+// a client that misses it can recover the result from its wallet.
 func rpcRewards(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, payload string) (string, error) {
 	userID, ok := ctx.Value(runtime.RUNTIME_CTX_USER_ID).(string)
 	if !ok {
@@ -38,101 +56,109 @@ func rpcRewards(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runti
 		return "", errNoInputAllowed
 	}
 
-	objects, err := nk.StorageRead(ctx, []*runtime.StorageRead{{
-		Collection: "reward",
-		Key:        "daily",
-		UserID:     userID,
-	}})
-	if err != nil {
-		logger.Error("StorageRead error: %v", err)
+	var coins int64
+	for attempt := 1; ; attempt++ {
+		granted, err := claimDailyReward(ctx, nk, userID, time.Now().UTC())
+		if err == nil {
+			coins = granted
+			break
+		}
+		if errors.Is(err, runtime.ErrStorageRejectedVersion) && attempt < dailyRewardMaxWrites {
+			logger.Debug("Daily reward claim raced with another write, retrying (attempt %d)", attempt)
+			continue
+		}
+		logger.Error("Daily reward claim error: %v", err)
 		return "", errInternalError
 	}
 
-	dailyReward := &dailyReward{
-		LastClaimUnix: 0,
-	}
-	for _, object := range objects {
-		switch object.GetKey() {
-		case "daily":
-			if err := json.Unmarshal([]byte(object.GetValue()), dailyReward); err != nil {
-				logger.Error("Unmarshal error: %v", err)
-				return "", errUnmarshal
-			}
-			break
-		}
-	}
-
-	var resp struct {
-		CoinsReceived int64 `json:"coins_received"`
-	}
-	resp.CoinsReceived = int64(0)
-
-	// If last claimed is before the new day grant a new reward!
-	t := time.Now()
-	midnight := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
-	if time.Unix(dailyReward.LastClaimUnix, 0).Before(midnight) {
-		resp.CoinsReceived = 500
-
-		// Update player wallet.
-		changeset := map[string]int64{
-			"coins": resp.CoinsReceived,
-		}
-		if _, _, err := nk.WalletUpdate(ctx, userID, changeset, map[string]interface{}{}, false); err != nil {
-			logger.Error("WalletUpdate error: %v", err)
-			return "", errInternalError
-		}
-
+	if coins > 0 {
 		err := nk.NotificationsSend(ctx, []*runtime.NotificationSend{{
-			Code: 1001,
-			Content: map[string]interface{}{
-				"coins": changeset["coins"],
-			},
+			Code:       notificationCodeDailyReward,
+			Content:    map[string]interface{}{"coins": coins},
 			Persistent: true,
 			Sender:     "", // Server sent.
 			Subject:    "You've received your daily reward!",
 			UserID:     userID,
 		}})
 		if err != nil {
-			logger.Error("NotificationsSend error: %v", err)
-			return "", errInternalError
-		}
-
-		dailyReward.LastClaimUnix = time.Now().Unix()
-
-		object, err := json.Marshal(dailyReward)
-		if err != nil {
-			logger.Error("Marshal error: %v", err)
-			return "", errInternalError
-		}
-
-		version := ""
-		if len(objects) > 0 {
-			// Use OCC to prevent concurrent writes.
-			version = objects[0].GetVersion()
-		}
-
-		// Update daily reward storage object for user.
-		_, err = nk.StorageWrite(ctx, []*runtime.StorageWrite{{
-			Collection:      "reward",
-			Key:             "daily",
-			PermissionRead:  1,
-			PermissionWrite: 0, // No client write.
-			Value:           string(object),
-			Version:         version,
-			UserID:          userID,
-		}})
-		if err != nil {
-			logger.Error("StorageWrite error: %v", err)
-			return "", errInternalError
+			// The reward is already committed; failing the RPC would invite a retry.
+			logger.Warn("NotificationsSend error after daily reward commit: %v", err)
 		}
 	}
 
-	out, err := json.Marshal(resp)
+	out, err := json.Marshal(struct {
+		CoinsReceived int64 `json:"coins_received"`
+	}{coins})
 	if err != nil {
 		logger.Error("Marshal error: %v", err)
 		return "", errMarshal
 	}
 
-	logger.Debug("rpcRewards resp: %v", string(out))
 	return string(out), nil
+}
+
+// claimDailyReward reads the claim record, decides whether a reward is due at
+// now, and if so commits the new claim time and the wallet credit atomically.
+// It returns the coins granted, or runtime.ErrStorageRejectedVersion (possibly
+// wrapped) if another write changed the claim record since it was read.
+func claimDailyReward(ctx context.Context, nk runtime.NakamaModule, userID string, now time.Time) (int64, error) {
+	objects, err := nk.StorageRead(ctx, []*runtime.StorageRead{{
+		Collection: rewardCollection,
+		Key:        rewardKeyDaily,
+		UserID:     userID,
+	}})
+	if err != nil {
+		return 0, err
+	}
+
+	claim := dailyReward{}
+	version := "*" // Create only if absent.
+	if len(objects) > 0 {
+		if err := json.Unmarshal([]byte(objects[0].GetValue()), &claim); err != nil {
+			return 0, err
+		}
+		version = objects[0].GetVersion()
+	}
+
+	if !dailyRewardDue(claim.LastClaimUnix, now) {
+		return 0, nil
+	}
+
+	claim.LastClaimUnix = now.Unix()
+	value, err := json.Marshal(claim)
+	if err != nil {
+		return 0, err
+	}
+
+	_, _, err = nk.MultiUpdate(ctx,
+		nil,
+		[]*runtime.StorageWrite{{
+			Collection:      rewardCollection,
+			Key:             rewardKeyDaily,
+			UserID:          userID,
+			Value:           string(value),
+			Version:         version,
+			PermissionRead:  1, // Owner read.
+			PermissionWrite: 0, // No client write.
+		}},
+		nil,
+		[]*runtime.WalletUpdate{{
+			UserID:    userID,
+			Changeset: map[string]int64{"coins": dailyRewardCoins},
+			Metadata:  map[string]interface{}{"reason": "daily_reward", "day": now.Format(time.DateOnly)},
+		}},
+		true, // Record the change in the wallet ledger.
+	)
+	if err != nil {
+		return 0, err
+	}
+	return dailyRewardCoins, nil
+}
+
+// dailyRewardDue reports whether a claim made at lastClaimUnix leaves a reward
+// available at now. Days roll over at midnight UTC.
+func dailyRewardDue(lastClaimUnix int64, now time.Time) bool {
+	now = now.UTC()
+	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	return time.Unix(lastClaimUnix, 0).Before(midnight)
 }
