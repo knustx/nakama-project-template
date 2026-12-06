@@ -23,15 +23,18 @@ var (
 	errHeroBusy        = runtime.NewError("that hero is away or wounded", 9)                // FAILED_PRECONDITION
 	errHeroMaxLevel    = runtime.NewError("that hero is at its maximum level", 9)           // FAILED_PRECONDITION
 	errHeroMaxStars    = runtime.NewError("that hero is at its maximum stars", 9)           // FAILED_PRECONDITION
-	errNotEnoughShards = runtime.NewError("not enough shards for the next star", 9)         // FAILED_PRECONDITION
+	errNotEnoughShards = runtime.NewError("not enough shards", 9)                           // FAILED_PRECONDITION
 	errNoHeroesForDraw = runtime.NewError("the roster has no hero of the drawn rarity", 13) // INTERNAL: a tuning bug
+	errNoSuchHero      = runtime.NewError("no such hero", 5)                                // NOT_FOUND
+	errHeroOwned       = runtime.NewError("you already have that hero", 6)                  // ALREADY_EXISTS
+	errNotUnlockable   = runtime.NewError("that hero cannot be unlocked with shards", 9)    // FAILED_PRECONDITION
 )
 
-// heroState is one owned hero.
+// heroState is one owned hero. Its shards are not here: they are an item (heroShardID), held
+// whether or not the player owns the hero yet.
 type heroState struct {
 	Level            int    `json:"level"`
 	Stars            int    `json:"stars"`
-	Shards           int64  `json:"shards"` // spent on stars; duplicates add to it
 	Status           string `json:"status"`
 	WoundedUntilUnix int64  `json:"wounded_until_unix,omitempty"`
 }
@@ -137,20 +140,20 @@ func recruit(b base, _ recruitRequest, _ time.Time, rules tuning, seed int64) (b
 	for res, c := range rules.RecruitCost {
 		next.Balances[res] -= c
 	}
-	st, owned := next.Heroes[picked.ID]
+	shardID := heroShardID(picked.ID)
+	_, owned := next.Heroes[picked.ID]
 	if owned {
-		st.Shards += rules.Rarities[rarity].DuplicateShards
+		next = grant(next, reward{Items: map[string]int64{shardID: rules.Rarities[rarity].DuplicateShards}})
 	} else {
-		st = heroState{Level: 1, Status: heroIdle}
+		next.Heroes[picked.ID] = heroState{Level: 1, Status: heroIdle}
 	}
-	next.Heroes[picked.ID] = st
 
 	if rarityRank(rarity, rules) >= minRank {
 		next.RecruitPity = 0
 	} else {
 		next.RecruitPity++
 	}
-	return next, recruitOutcome{HeroID: picked.ID, Rarity: rarity, New: !owned, Shards: st.Shards, Pity: next.RecruitPity}, nil
+	return next, recruitOutcome{HeroID: picked.ID, Rarity: rarity, New: !owned, Shards: next.Items[shardID], Pity: next.RecruitPity}, nil
 }
 
 type levelHeroRequest struct {
@@ -198,17 +201,23 @@ func levelHero(b base, req levelHeroRequest, _ time.Time, rules tuning) (base, l
 type starHeroRequest struct {
 	RequestID string `json:"request_id"`
 	HeroID    string `json:"hero_id"`
+	// UseWild lets the star spend the wildcard shards of the hero's rarity for whatever its own
+	// shards do not cover. The player opts in each time, so a scarce wildcard is never spent
+	// without asking.
+	UseWild bool `json:"use_wild,omitempty"`
 }
 
 type starHeroOutcome struct {
-	HeroID string `json:"hero_id"`
-	Stars  int    `json:"stars"`
-	Shards int64  `json:"shards"` // left after paying
+	HeroID    string `json:"hero_id"`
+	Stars     int    `json:"stars"`
+	Shards    int64  `json:"shards"`               // the hero's own shards left after paying
+	WildSpent int64  `json:"wild_spent,omitempty"` // wildcard shards spent on this star
 }
 
-// starHero spends shards to give an owned hero its next star, up to its rarity's cap, on
-// a base already advanced to now. The next star costs StarShardBase x (stars + 1). A
-// rejection leaves the base unchanged.
+// starHero spends shards to give an owned hero its next star, up to its rarity's cap, on a
+// base already advanced to now. The next star costs StarShardBase x (stars + 1) shards, paid
+// from the hero's own shards first and then, if the request allows it, from the wildcard shard
+// of its rarity. A rejection leaves the base unchanged.
 func starHero(b base, req starHeroRequest, _ time.Time, rules tuning) (base, starHeroOutcome, error) {
 	st, ok := b.Heroes[req.HeroID]
 	def, known := heroDefByID(req.HeroID, rules)
@@ -219,15 +228,59 @@ func starHero(b base, req starHeroRequest, _ time.Time, rules tuning) (base, sta
 		return b, starHeroOutcome{}, errHeroMaxStars
 	}
 	need := rules.StarShardBase * int64(st.Stars+1)
-	if st.Shards < need {
+	shardID := heroShardID(req.HeroID)
+	fromOwn := min(b.Items[shardID], need)
+	fromWild := need - fromOwn
+	wildID, hasWild := wildShardFor(def.Rarity, rules)
+	if fromWild > 0 && (!req.UseWild || !hasWild || b.Items[wildID] < fromWild) {
 		return b, starHeroOutcome{}, errNotEnoughShards
 	}
 
 	next := cloneBase(b)
-	st.Shards -= need
+	next.Items[shardID] -= fromOwn
+	if fromWild > 0 {
+		next.Items[wildID] -= fromWild
+	}
 	st.Stars++
 	next.Heroes[req.HeroID] = st
-	return next, starHeroOutcome{HeroID: req.HeroID, Stars: st.Stars, Shards: st.Shards}, nil
+	return next, starHeroOutcome{HeroID: req.HeroID, Stars: st.Stars, Shards: next.Items[shardID], WildSpent: fromWild}, nil
+}
+
+type unlockHeroRequest struct {
+	RequestID string `json:"request_id"`
+	HeroID    string `json:"hero_id"`
+}
+
+type unlockHeroOutcome struct {
+	HeroID string `json:"hero_id"`
+	Shards int64  `json:"shards"` // the hero's shards left after paying
+}
+
+// unlockHero turns a hero's shards into the hero, on a base already advanced to now: a hero the
+// player does not own joins at level 1 for its rarity's UnlockShards. Only the hero's own
+// shards count; wildcards are for stars. A rarity with no UnlockShards is obtained only by
+// recruiting. A rejection leaves the base unchanged.
+func unlockHero(b base, req unlockHeroRequest, _ time.Time, rules tuning) (base, unlockHeroOutcome, error) {
+	def, known := heroDefByID(req.HeroID, rules)
+	if !known {
+		return b, unlockHeroOutcome{}, errNoSuchHero
+	}
+	if _, owned := b.Heroes[req.HeroID]; owned {
+		return b, unlockHeroOutcome{}, errHeroOwned
+	}
+	need := rules.Rarities[def.Rarity].UnlockShards
+	if need <= 0 {
+		return b, unlockHeroOutcome{}, errNotUnlockable
+	}
+	shardID := heroShardID(req.HeroID)
+	if b.Items[shardID] < need {
+		return b, unlockHeroOutcome{}, errNotEnoughShards
+	}
+
+	next := cloneBase(b)
+	next.Items[shardID] -= need
+	next.Heroes[req.HeroID] = heroState{Level: 1, Status: heroIdle}
+	return next, unlockHeroOutcome{HeroID: req.HeroID, Shards: next.Items[shardID]}, nil
 }
 
 // recoverHeroes returns wounded heroes whose recovery time has come to idle. It depends

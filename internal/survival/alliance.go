@@ -82,7 +82,7 @@ func defaultProjects() []projectDef {
 	return []projectDef{
 		{ID: "watchtower", Name: "Watchtower", Target: map[string]int64{resourceWood: 400 * unit}},
 		{ID: "granary", Name: "Granary", Target: map[string]int64{resourceFood: 600 * unit, resourceWood: 200 * unit}},
-		{ID: "palisade", Name: "Palisade", Target: map[string]int64{resourceWood: 1200 * unit}},
+		{ID: "palisade", Name: "Palisade", Target: map[string]int64{resourceWood: 800 * unit, resourceStone: 400 * unit}},
 	}
 }
 

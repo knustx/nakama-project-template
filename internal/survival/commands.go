@@ -53,6 +53,36 @@ func starHeroRule(_ caller, b base, req starHeroRequest, now time.Time, rules tu
 	return next, out, also{}, err
 }
 
+func exploreRule(_ caller, b base, req exploreRequest, now time.Time, rules tuning) (base, any, also, error) {
+	next, out, err := explore(b, req, now, rules)
+	return next, out, also{}, err
+}
+
+// startMissionRule decides a mission fought from the base at once. For a march mission it
+// schedules the arrival in the same commit that sends the party (I4); the fight needs no seed.
+func startMissionRule(c caller, b base, req startMissionRequest, now time.Time, rules tuning) (base, any, also, error) {
+	next, out, err := startMission(b, req, now, rules)
+	if err != nil || out.Expedition == nil {
+		return next, out, also{}, err
+	}
+	exp := *out.Expedition
+	arrival, err := scheduleArrive(c.userID, exp, now, 0)
+	if err != nil {
+		return b, nil, also{}, err
+	}
+	marker, err := markerWrite(marchMarker(c.userID, next, exp, rules))
+	if err != nil {
+		return b, nil, also{}, err
+	}
+	c.afterCommit(func() { publishRegion(c.logger, c.nk, exp.X, exp.Y, rules) })
+	return next, out, also{Writes: scheduleWrites(arrival, marker)}, nil
+}
+
+func unlockHeroRule(_ caller, b base, req unlockHeroRequest, now time.Time, rules tuning) (base, any, also, error) {
+	next, out, err := unlockHero(b, req, now, rules)
+	return next, out, also{}, err
+}
+
 // dispatchRule schedules the arrival in the same commit that creates the expedition (I4).
 func dispatchRule(c caller, b base, req dispatchRequest, now time.Time, rules tuning) (base, any, also, error) {
 	next, exp, err := dispatch(b, req, now, rules)

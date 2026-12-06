@@ -207,7 +207,7 @@ func rpcGetBase(ctx context.Context, logger runtime.Logger, _ *sql.DB, nk runtim
 		return "", rpcutil.ErrInternal
 	}
 
-	encoded, err := json.Marshal(out)
+	encoded, err := json.Marshal(clientView(out))
 	if err != nil {
 		logger.Error("Marshal error: %v", err)
 		return "", rpcutil.ErrMarshal
@@ -247,6 +247,9 @@ func getOrCreateBase(ctx context.Context, nk runtime.NakamaModule, userID string
 
 	created := newBase(now, rules)
 	created.X, created.Y = placeBase(userID, rules)
+	if created.BoardSeed, err = newSeed(); err != nil {
+		return base{}, err
+	}
 	value, err := json.Marshal(created)
 	if err != nil {
 		return base{}, fmt.Errorf("marshal base: %w", err)
@@ -261,7 +264,7 @@ func getOrCreateBase(ctx context.Context, nk runtime.NakamaModule, userID string
 		UserID:          userID,
 		Value:           string(value),
 		Version:         "*", // Create only if absent.
-		PermissionRead:  1,
+		PermissionRead:  0,   // As baseWrite: the record holds the board's seed, so it is read through get_base only.
 		PermissionWrite: 0,
 	}, marker}); err != nil {
 		return base{}, err

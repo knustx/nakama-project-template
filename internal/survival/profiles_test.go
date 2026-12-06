@@ -1,6 +1,7 @@
 package survival
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -63,6 +64,9 @@ func TestEveryProfileIsInternallyConsistent(t *testing.T) {
 			withProfile(t, name, func() {
 				TestDefaultRosterIsConsistent(t)
 				TestDefaultAllianceTuning(t)
+				TestTuningNamesOnlyListedResources(t)
+				TestItemTableIsConsistent(t)
+				TestMissionTableIsConsistent(t)
 			})
 		})
 	}
@@ -105,6 +109,62 @@ func TestSmokeMakesEveryFeatureReachable(t *testing.T) {
 		for res, bal := range b.Balances {
 			if bal > rules.BaseCap {
 				t.Errorf("starting %s (%d) is over the cap (%d)", res, bal, rules.BaseCap)
+			}
+		}
+	})
+}
+
+// The smoke script plays exploration, an unlock, a wildcard star, and two missions on a new base,
+// expecting exact counts. This plays the same path through the rules, so a retune that breaks the
+// script's expectations fails here first.
+func TestSmokeReachesTheNewFeatures(t *testing.T) {
+	withProfile(t, ProfileSmoke, func() {
+		rules := defaultTuning()
+		b := newBase(at(0), rules)
+
+		for stage := 1; stage <= 10; stage++ {
+			next, out, err := explore(b, exploreRequest{}, at(0), rules)
+			if err != nil || !out.Victory {
+				t.Fatalf("a new smoke base cannot clear stage %d: err %v outcome %+v", stage, err, out)
+			}
+			b = next
+		}
+		want := map[string]int64{itemGem: 10, wildShardPrefix + rarityCommon: 10, heroShardID("warlord"): 10, wildShardPrefix + rarityLegendary: 5}
+		for id, n := range want {
+			if b.Items[id] != n {
+				t.Errorf("after stage 10, %s = %d, the script expects %d", id, b.Items[id], n)
+			}
+		}
+		if _, _, err := explore(b, exploreRequest{}, at(0), rules); !errors.Is(err, errStageLocked) {
+			t.Errorf("stage 11 on a new base: %v, the script expects it locked", err)
+		}
+
+		b, unlocked, err := unlockHero(b, unlockHeroRequest{HeroID: "warlord"}, at(0), rules)
+		if err != nil || unlocked.Shards != 5 {
+			t.Fatalf("unlock: err %v outcome %+v, the script expects 5 shards left", err, unlocked)
+		}
+		if _, _, err := starHero(b, starHeroRequest{HeroID: "warlord"}, at(0), rules); !errors.Is(err, errNotEnoughShards) {
+			t.Errorf("a star without use_wild: %v, the script expects it refused", err)
+		}
+		if _, starred, err := starHero(b, starHeroRequest{HeroID: "warlord", UseWild: true}, at(0), rules); err != nil || starred.WildSpent != 5 || starred.Shards != 0 {
+			t.Errorf("a star with use_wild: err %v outcome %+v, the script expects 5 wildcards spent", err, starred)
+		}
+
+		if s := rules.Buildings[missionTower].BuildSeconds; s > 10 {
+			t.Errorf("the tower takes %ds to build: the script waits 20s for the board", s)
+		}
+		if rules.MissionRefillSeconds > 30 || rules.MissionExpireSeconds < 120 {
+			t.Errorf("refill %ds, expiry %ds: the script waits for a cache and a beast within two minutes", rules.MissionRefillSeconds, rules.MissionExpireSeconds)
+		}
+		for _, mt := range rules.MissionTypes {
+			units := b.Units.Ready // a cache is fought with every ready unit
+			if mt.ID == missionBeast {
+				units = 10 // the script sends ten
+			}
+			if mt.ID == missionBeast || mt.ID == missionCache {
+				if p := partyPower(party{Units: units}, rules); p < mt.Levels[0].Power {
+					t.Errorf("%s level 1 needs %d, the script's party has %d", mt.ID, mt.Levels[0].Power, p)
+				}
 			}
 		}
 	})

@@ -27,7 +27,7 @@ Features that depend on a deferred row ask before implementing. -->
 ## Vocabulary
 
 <!-- The title's names for the genre's generic constructs. Code identifiers, collection names, RPC IDs, and client text use these names.
-Example: currency "coins" → "gold"; reward → "tribute". -->
+Example: currency "coins" → "gold"; reward → "tribute". For a survival-strategy title, list each resource slot (food, wood, stone, metal) and each producer with its wire ID. -->
 
 | Genre construct | Name in this game | Identifier |
 | --- | --- | --- |
