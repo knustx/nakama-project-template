@@ -23,6 +23,7 @@ services:
   nakama:
     build: .
     container_name: template_nk_backend
+    stop_grace_period: 20s # Must exceed shutdown_grace_sec in local.yml, or Docker kills the server first.
     depends_on:
       postgres:
         condition: service_healthy

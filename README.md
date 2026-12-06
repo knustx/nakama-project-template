@@ -9,6 +9,7 @@ Adapted from [heroiclabs/nakama-project-template](https://github.com/heroiclabs/
 - **A working Go plugin** pinned to Nakama 3.42.0, built and run with Docker Compose next to PostgreSQL 16.
 - **Reference features**, which game repositories delete once they start:
   - a daily reward that commits a version-checked storage write and a wallet credit in one transaction
+  - a time deposit: a retry-safe spend with a request receipt, whose payout a background worker applies while the player is offline
   - a tic-tac-toe authoritative match, with a match-finder RPC and a server-side player
   - session events
 - **Layered Claude Code context**: core Nakama runtime rules and genre documents, plus a stub for a game document.
@@ -118,7 +119,7 @@ The first daily claim returns `{"payload":"{\"coins_received\":500}"}`, and late
 | `nakama-match` | skill | Procedure for an authoritative match |
 | `nakama-upgrade` | skill | Changing the Nakama, `nakama-common`, Go, or protobuf versions |
 | `/nakama-verify` | skill | Build, start, check startup logs, and call RPCs. Runs only when invoked. |
-| `survival-command`, `survival-deadline` | skills | Survival-strategy procedures for settlement commands and shared deadlines |
+| `survival-command`, `survival-deadline`, `survival-expedition`, `survival-map`, `survival-alliance`, `survival-encounter` | skills | Survival-strategy procedures: base commands, shared deadlines, expeditions, the shared map, alliances, and encounters |
 | `nakama-build` | workflow | Plan → critique → implement → check → review → fix, using subagents. Stops and asks when the plan needs a design decision. |
 | `nakama-review` | workflow | Review a change through several lenses, then try to refute each finding |
 | `nakama-runtime-expert` | agent | Answers questions about pinned Nakama behavior from vendored and upstream source, and remembers confirmed facts |
@@ -133,12 +134,15 @@ Agent memory in `.claude/agent-memory/` is committed. Facts the runtime expert c
 
 | Path | Contents |
 | --- | --- |
-| `main.go` | `InitModule`: registers every RPC, hook, match, and event |
+| `main.go` | `InitModule`: wires the packages together and registers the example features. Logic lives in `internal/` |
 | `daily_rewards.go` | Reference for an atomic storage-and-wallet command |
+| `internal/deposit` | Reference for a receipt command with deferred work (see its package comment) |
+| `internal/survival` | The survival genre's compiled core: a base that produces and consumes offline under a world-event calendar, build, training, and heal queues, heroes with rarities and classes, expeditions, guardians by tier, attacks between players with protection and a defending garrison, alliances with roles, projects, and rallies, live battles through an authoritative match, and a shared map filtered per viewer with change hints over streams |
+| `internal/rpcutil`, `internal/receipt`, `internal/exposure`, `internal/duework` | Infrastructure games keep: handler helpers, request receipts, client exposure hooks, and the due-work worker. [`internal/README.md`](internal/README.md) is the library guide: wiring order, the command shape, due work, and how to read the reference with `go doc` |
 | `match_handler.go`, `match_rpc.go`, `ai.go` | Reference authoritative match |
-| `session_events.go` | Session start and end events |
+| `session_events.go` | Session start and end events: one live socket per user, and a last-online record |
 | `api/` | Protobuf payload definitions and generated code |
-| `local.yml` | Nakama server config |
+| `local.yml` | Nakama server config, including `shutdown_grace_sec` for the worker's shutdown hook |
 | `context/core/`, `context/genres/` | Context layers the template owns |
 | `context/games/_template.md` | Stub that `/new-game` copies in a game repository |
 | `.claude/` | Skills, workflows, agents, rules, settings, agent memory |

@@ -86,9 +86,10 @@ responses and notifications reveal only what the caller may see; server-to-serve
   {
     key: 'concurrency-time',
     prompt: `Lens: concurrency, retries, and time, per the core document's gotchas and "Background work and shutdown".
-Check: two overlapping calls for the same player cannot both succeed where only one should; client retries after a lost response do not double-apply (receipts for spend and grant commands);
+Check: two overlapping calls for the same player cannot both succeed where only one should; client retries after a lost response do not double-apply (receipts for spend and grant commands, as in internal/receipt and internal/deposit);
 rule functions take now as a parameter and do not call the clock; no durable truth kept in package globals or match state;
-background goroutines are started from InitModule, stopped via RegisterShutdown, and shutdown_grace_sec is set; work interrupted by a crash is recoverable.`,
+background goroutines are started from InitModule, stopped via RegisterShutdown (only one shutdown function is kept, so a second registration replaces the first), and shutdown_grace_sec is set;
+deferred work follows internal/duework (scheduled in the same commit as its cause, applied with its effect and the delete of its record in one commit, stale items discarded); work interrupted by a crash is recoverable.`,
   },
   {
     key: 'build-tests',
@@ -104,8 +105,8 @@ if (scope.genreDoc) {
   LENSES.push({
     key: 'genre',
     prompt: `Lens: genre rules. Review against ${scope.genreDoc}${scope.gameDoc ? ` and the game decisions in ${scope.gameDoc}` : ''}.
-Check every construct the change touches against that document's records, command steps, mechanics table, and deadline rules
-(e.g. settle-before-mutate, integer units and remainders, receipts, due-time state for late processing, per-lock ordering of shared events).
+Check every construct the change touches against that document's Records table, Mechanics table, and numbered Invariants, and cite the invariant by its number when a finding breaks one
+(if the document has no numbered invariants, cite its section instead). Also check that each decision the change depends on is recorded in the game document, not assumed.
 Also flag any tuning value or name that is not from the game document and is not marked as a placeholder.`,
   })
 }

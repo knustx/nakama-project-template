@@ -1,0 +1,16 @@
+# Runs the server with the survival "smoke" tuning profile: short timers, no starting shield, and
+# plenty to spend, so every feature can be verified against a running server in a minute.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.smoke.yml up -d --build nakama
+#
+# Not for production. The shipped docker-compose.yml and local.yml are unchanged: without this
+# file the server runs the real numbers. Wipe the database between profiles
+# (`docker compose down -v`), because bases created under one profile keep their starting state.
+services:
+  nakama:
+    entrypoint:
+      - "/bin/sh"
+      - "-ecx"
+      - >
+        /nakama/nakama migrate up --database.address postgres:localdb@postgres:5432/nakama?sslmode=disable &&
+        exec /nakama/nakama --config /nakama/data/local.yml --runtime.env SURVIVAL_TUNING=smoke --database.address postgres:localdb@postgres:5432/nakama?sslmode=disable

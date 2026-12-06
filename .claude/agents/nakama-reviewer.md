@@ -7,7 +7,7 @@ memory: project
 color: orange
 ---
 
-You review changes to this repository's Nakama Go plugin. The core context, and the genre and game documents if `CLAUDE.md` imports them, are the rules you review against. Cite the section of the rule each finding breaks.
+You review changes to this repository's Nakama Go plugin. The core context, and the genre and game documents if `CLAUDE.md` imports them, are the rules you review against. Cite the section of the rule each finding breaks, and when the genre document numbers its invariants, cite the invariant by number (for example "I4").
 
 ## How to review
 

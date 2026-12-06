@@ -18,10 +18,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 
 	"github.com/heroiclabs/nakama-common/runtime"
+
+	"github.com/knustx/nakama-project-template/internal/rpcutil"
 )
 
 const (
@@ -57,16 +58,14 @@ func rpcRewards(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runti
 	}
 
 	var coins int64
-	for attempt := 1; ; attempt++ {
+	if err := rpcutil.RetryOnConflict(dailyRewardMaxWrites, func() error {
 		granted, err := claimDailyReward(ctx, nk, userID, time.Now().UTC())
-		if err == nil {
-			coins = granted
-			break
+		if err != nil {
+			return err
 		}
-		if errors.Is(err, runtime.ErrStorageRejectedVersion) && attempt < dailyRewardMaxWrites {
-			logger.Debug("Daily reward claim raced with another write, retrying (attempt %d)", attempt)
-			continue
-		}
+		coins = granted
+		return nil
+	}); err != nil {
 		logger.Error("Daily reward claim error: %v", err)
 		return "", errInternalError
 	}

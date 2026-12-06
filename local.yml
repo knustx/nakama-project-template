@@ -1,3 +1,7 @@
+# Without a non-zero grace period, Nakama never runs the plugin's shutdown hook,
+# and the due work worker is cut off mid-pass instead of stopping cleanly. The server
+# returns as soon as matches and the hook finish, so this is a ceiling, not a delay.
+shutdown_grace_sec: 10
 console:
   max_message_size_bytes: 409600
 logger:

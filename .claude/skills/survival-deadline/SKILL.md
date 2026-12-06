@@ -1,91 +1,74 @@
 ---
 name: survival-deadline
-description: Implement shared deadlines for a survival-strategy game (expedition arrivals, returns, sieges, world events) with durable due events, a background worker, claims, and idempotent application. Use when the active context imports context/genres/survival-strategy.md and something must resolve at a time even when every involved player is offline.
+description: Implement a shared deadline for a survival-strategy game (an arrival, return, rally, or encounter timeout) as durable due work applied by the worker, or a world event as a calendar. Use when the active context imports context/genres/survival-strategy.md and something must resolve at a time even when every involved player is offline.
 ---
 
 # Shared deadlines
 
-Private deadlines (a player's own queues and production) don't need this: they settle on access (`survival-command`). Use this skill only when the outcome affects shared state or other players, and must happen on time without anyone calling an RPC.
+A player's own queues and production don't need this: they advance on access (`survival-command`). Use this skill when the outcome affects shared state or other players and must happen on time without anyone calling an RPC. The compiled machinery is `internal/duework`; `internal/deposit` (`matureDeposit`) is the reference handler. Read both before writing a new kind. The genre invariants I6 to I9 are what this skill must satisfy.
 
-## 0. Confirm the due-event store
+## 0. Confirm it is due work, and confirm the store
 
-The game document must record it. If it doesn't, present the two options and ask:
+Nakama's own guidance is to avoid background jobs and apply elapsed time when the player next calls (the core document's "Background work and shutdown"). So first ask whether the outcome can wait for the affected player's next request. If it changes only their own state, it is not due work: compute it in `advance` (`survival-command`). Due work is for an effect that someone else must see, or that must land on a player, while that player is offline.
 
-| | System-owned storage collection plus storage index | Custom PostgreSQL table |
-| --- | --- | --- |
-| Finding due events | `nk.StorageIndexList` on an index with a sortable `due_at` field. Check the query and sort syntax in the Nakama storage-search docs for 3.42. | `SELECT ... WHERE due_at <= $1 AND state = 'pending' ORDER BY due_at, seq LIMIT n FOR UPDATE SKIP LOCKED` |
-| Atomic with the scheduling transition | Yes: the event is written in the same `StorageWrite` or `MultiUpdate` as the expedition. | No: a separate transaction. Schedule the event after the commit, and keep a sweep that recreates missing events from expedition records. |
-| Limits | The index is in memory, capped by `maxEntries`, and rebuilt at startup. Size it above the peak number of pending events. | The plugin owns the DDL and migrations (idempotent `CREATE TABLE IF NOT EXISTS` in `InitModule`). |
-| Claims | A version-checked write of `claim_owner` and `claim_expires_at` | Row lock in the claiming transaction, plus `claim_expires_at` for crash takeover |
+The game document must record the worker tick, the claim expiry, the retry limit, and what happens to parked items. The store is `internal/duework` as it stands: system-owned records in the `due_work` collection, which is the storage engine, as Nakama recommends. Don't move it to a custom SQL table: Nakama's guidance is not to create tables or run hand-written SQL, because that gives up upgrade compatibility and clustering support.
 
-When asked, recommend the storage collection when atomic scheduling matters most and pending volume fits comfortably under the index cap. Recommend the table when volume is large or ordered claiming under contention matters more.
+| How it works | |
+| --- | --- |
+| Finding due items | `StorageIndexList` with `+value.due_at:<=N` every tick, plus a full `StorageList` scan on the first pass and once a minute (the index fills after `InitModule`, is bounded, and can miss items) |
+| Atomic with the scheduling commit | Yes: `duework.Schedule` goes in the same `MultiUpdate` as the cause |
+| Limits | The index is in memory. After a restart it loads at most `maxEntries` rows in key order, so size it above the worst case |
+| Claims | A version-checked write, so two workers (two nodes) cannot both apply an item |
 
-## 1. Due-event record
+An item the index misses waits at most one scan interval, so a title with a tighter deadline than that records a shorter interval (`dueWorkSweepEvery`). If the pending queue could grow so large that the scan is too heavy, shrink the queue instead of changing the store: move whatever can wait for its owner into `advance`, and schedule one item for a batch (a world event, a wave) instead of one per player.
 
-```go
-type dueEvent struct {
-	EventID        string `json:"event_id"`        // deterministic: "<expedition_id>:<phase>:<revision>"
-	Kind           string `json:"kind"`            // "arrival", "return", ...
-	DueAtUnix      int64  `json:"due_at"`
-	Seq            int64  `json:"seq"`             // tie-break for equal due times, per the game's recorded order
-	TargetKey      string `json:"target_key"`      // the expedition record
-	TargetRevision int64  `json:"target_revision"` // the revision this event was scheduled against
-	LockKey        string `json:"lock_key"`        // resource that must be applied one at a time, e.g. the tile
-	State          string `json:"state"`           // pending | claimed | done
-	ClaimOwner     string `json:"claim_owner"`
-	ClaimExpires   int64  `json:"claim_expires_at"`
-}
-```
+## 1. Add a kind
 
-The deterministic `EventID` lets the effect's commit include an "applied" marker (version `"*"` on key `EventID`), so applying an event twice changes nothing.
+Pick a kind name and a payload type. The payload names the target key and the revision the item was scheduled against, and nothing the handler can look up. The ID is `dueWorkID(kind, parts...)` from the identifying parts of what is scheduled (an expedition ID and its phase, an event ID), so scheduling the same thing twice names the same record. Use the game's recorded source for `seq`.
 
 ## 2. Schedule in the same commit
 
-The command that creates or changes the expedition (dispatch, recall) writes the expedition and its due event together, using the `survival-command` pattern. A recall bumps the expedition's revision and schedules a return. The old arrival event becomes stale by revision and doesn't need to be deleted.
+The command that creates the obligation (a dispatch, a recall, a world event start) adds `duework.Schedule(...)` to its commit, next to the records and the receipt (`survival-command`, step 3). A recall bumps the target's revision and schedules the new item. The old item becomes stale by revision and needs no deletion (I6).
 
-## 3. Apply one event (idempotent)
+## 3. Write the handler
 
-1. Read the event, its target, the records it affects (tile, settlements), and the applied marker.
-2. If the marker exists, or `target.Revision != event.TargetRevision`, or the target's phase doesn't match, mark the event done and stop: it's a repeat or stale.
-3. Compute the outcome with a pure rule, using state as of `event.DueAtUnix`, not the current time.
-4. In one commit, write every affected record (version-checked), the applied marker (`"*"`), and the event as done.
-5. After the commit, notify the affected players and publish the change to viewers of the region.
+A `dueHandler` returns a `dueEffect` and never commits. The worker commits the effect together with the delete of the due record, so applying and marking done are one transaction (I8). In the handler:
 
-Events with the same `LockKey` are applied in `(DueAtUnix, Seq)` order and never concurrently. With a single worker goroutine, apply them sequentially per pass. With concurrency, partition by `LockKey`.
+1. Read the target and every record the outcome affects (tile, bases) with `StorageRead`.
+2. If the target's phase or revision no longer matches the payload, return `dueEffect{}`: the item is stale or already applied, and the worker deletes it.
+3. Compute the outcome with a pure `resolve<Kind>(in, dueAt, rules)` using the state as of `w.DueAtUnix`, not the current time (I7).
+4. Return every affected record as a version-checked write in `Writes` (with the version you read), any wallet changes in `Wallets`, and notifications and publishes in `After`.
 
-## 4. The worker
+Register the kind in `InitModule` with `Worker.Handle` before `Worker.Register` (the order in `main.go`). If the handler hits a version conflict the worker leaves the claim to expire and tries again, up to the retry limit; after that the item is parked as `failed` and logged.
 
-```go
-// In InitModule:
-workerCtx, stopWorker := context.WithCancel(context.Background())
-done := make(chan struct{})
-go func() { defer close(done); runDeadlineWorker(workerCtx, logger, nk, db) }()
-if err := initializer.RegisterShutdown(func(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule) {
-	stopWorker()
-	select { case <-done: case <-ctx.Done(): }
-}); err != nil {
-	stopWorker()
-	return err
-}
-```
+## 4. Order
 
-- `runDeadlineWorker` loops on a ticker (the game's resolution granularity, often 1 second). Each pass claims a bounded batch of events with `due_at <= now` (and expired claims), and applies each one with step 3. A claim failing its version check means another pass has it: skip.
-- On startup, the first pass is the overdue reconciliation, so no separate code path is needed.
-- Add `shutdown_grace_sec: <n>` at the top level of `local.yml`, or the shutdown hook never runs.
-- Log and continue on a per-event error. Leave the claim to expire so a later pass retries. Count retries and park an event (`state: "failed"`) after the game's limit, rather than looping forever.
+The worker tries the items it lists in `(due_at, seq, id)` order, one at a time, so work on one resource never overlaps (I9). An item that fails is retried on a later pass, so a later item can be applied first. If one item must not overtake another (an arrival and the battle it causes), make them one item, or have the later handler read the earlier item's result and return an error until it is applied. If a title parallelises the worker, partition by the resource key so one resource is still applied sequentially.
+
+A parked item (state `failed`) stays in storage with its payload and is logged at error level. The worker's scan re-drives it after `dueWorkRedriveAfter` (ten minutes) with fresh attempts, so a transient fault never strands what the item protects, such as units away on an expedition. A permanent fault (a bad payload, a removed kind) is logged again at each round, and the game fixes its cause. Parked items count against the index cap until they succeed.
+
+## 5. World events and threat waves: a calendar, not due work
+
+Things that happen to every player on a shared schedule (a blizzard, a thaw, a raider wave) are **not** due work. They are `eventRule`s in the tuning (`events.go`): each repeats every `PeriodSeconds`, starting at `OffsetSeconds`, and is active for `DurationSeconds`. What is active at any moment, and when the next change comes, are pure functions of the time, so there is nothing to store, nothing to schedule, and no fan-out over players. A base that has been away for days finds out what it missed the next time it is advanced.
+
+- **Rate events** change production (`ProductionPct`) or upkeep (`UpkeepPct`) while active. `advance` splits its interval at every change, so each stretch uses the rates in force during it. The split points are absolute times, so advancing in one step or many splits at the same places and gives the same base (I2, I3, I13).
+- **Waves** (a rule with a `WaveEnemyID`) also attack: at each start every base that is not shielded at that moment is raided by the enemy, with the base's own garrison defending (`applyWave`). The fight's seed comes from the event, when it started, and the base's position (`waveSeed`), so it is the same however the base is advanced to that time. It is not secret: the outcome depends only on numbers the player can see, and all they can do about it is build a stronger garrison. A raided base is told in its reports, shielded for a while (so waves do not chain), and loses loot above its vault.
+- `get_events` shows a client what is active and what is coming in the next two days.
+
+Use due work instead only for something that happens to specific records at a specific time and that other players' state depends on (an arrival, a rally), as in steps 1 to 4.
 
 ## Tests
 
-- **Pure:** the outcome of an event at its due time, given the state then, regardless of when it's processed.
-- **Stale:** a recall before arrival leaves the arrival as a no-op.
-- **Order:** two arrivals on one tile with equal `due_at` resolve by `Seq`.
-- **Crash:** a commit followed by the worker stopping before it marks anything else; rerunning gives one outcome, thanks to the applied marker.
-- **Live, via `/nakama-verify` when the user asks:** dispatch, wait past due, and confirm the tile, expedition, and settlement changed once.
+- **Pure:** the outcome of an item at its due time, given the state then, regardless of when it is processed.
+- **Stale:** a recall before arrival leaves the arrival as an empty effect.
+- **Twice:** applying the handler to the state after it has been applied gives an empty effect.
+- **Order:** equal due times resolve by `seq`.
+- **Live, via `/nakama-verify` when the user asks:** schedule, wait past due with the player offline, and confirm each record changed once.
 
 ## Done means
 
-- [ ] The store decision is recorded in the game document.
-- [ ] Every event is scheduled atomically with its transition, or a recovery sweep exists.
-- [ ] Application is idempotent (applied marker plus revision check) and uses due-time state.
-- [ ] Per-lock ordering is enforced, and claims expire and are taken over.
-- [ ] The worker starts in `InitModule`, stops in `RegisterShutdown`, and `shutdown_grace_sec` is set.
+- [ ] The store and worker policies are recorded in the game document.
+- [ ] The item is written in the same commit as its cause (I4).
+- [ ] The handler checks phase and revision, uses due-time state, and returns an effect without committing (I6, I7, I8).
+- [ ] The kind is registered before the worker starts, and `shutdown_grace_sec` is set.
+- [ ] The index is sized above the worst-case number of pending items, and the scan interval meets the tightest deadline.

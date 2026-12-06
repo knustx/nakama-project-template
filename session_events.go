@@ -16,31 +16,44 @@ package main
 
 import (
 	"context"
-	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
 	"github.com/heroiclabs/nakama-common/api"
 	"github.com/heroiclabs/nakama-common/runtime"
-	"time"
 )
 
 const (
 	notificationCodeSingleDevice = 101
 
 	streamModeNotification = 0
+
+	// presenceCollection holds, per user, when they were last online. Server-written.
+	presenceCollection    = "presence"
+	presenceKeyLastOnline = "last_online"
 )
 
-func registerSessionEvents(db *sql.DB, nk runtime.NakamaModule, initializer runtime.Initializer) error {
+func registerSessionEvents(nk runtime.NakamaModule, initializer runtime.Initializer) error {
 	if err := initializer.RegisterEventSessionStart(eventSessionStartFunc(nk)); err != nil {
 		return err
 	}
-	if err := initializer.RegisterEventSessionEnd(eventSessionEndFunc(db)); err != nil {
+	if err := initializer.RegisterEventSessionEnd(eventSessionEndFunc(nk)); err != nil {
 		return err
 	}
 
 	return nil
 }
 
-// Update a user's last online timestamp when they disconnect.
-func eventSessionEndFunc(db *sql.DB) func(context.Context, runtime.Logger, *api.Event) {
+// lastOnlineValue is the stored record of when a user was last online.
+func lastOnlineValue(now time.Time) string {
+	return fmt.Sprintf(`{"last_online_time_unix":%d}`, now.Unix())
+}
+
+// Record when a user was last online, when they disconnect. It is a storage object of the
+// user's own that only the server writes, through the storage engine: no hand-written SQL
+// against Nakama's tables. The write is unconditional, so the latest disconnect wins.
+func eventSessionEndFunc(nk runtime.NakamaModule) func(context.Context, runtime.Logger, *api.Event) {
 	return func(ctx context.Context, logger runtime.Logger, evt *api.Event) {
 		userID, ok := ctx.Value(runtime.RUNTIME_CTX_USER_ID).(string)
 		if !ok {
@@ -48,22 +61,19 @@ func eventSessionEndFunc(db *sql.DB) func(context.Context, runtime.Logger, *api.
 			return
 		}
 
-		// Restrict the time allowed with the DB operation so we can fail fast in a stampeding herd scenario.
+		// Restrict the time allowed so we can fail fast in a stampeding herd scenario.
 		ctx2, cancel := context.WithTimeout(ctx, 1*time.Second)
 		defer cancel()
-		query := `
-UPDATE
-    users AS u
-SET
-    metadata
-        = u.metadata
-        || jsonb_build_object('last_online_time_unix', extract('epoch' FROM now())::BIGINT)
-WHERE
-    id = $1;
-`
-		_, err := db.ExecContext(ctx2, query, userID)
-		if err != nil && err != context.DeadlineExceeded {
-			logger.WithField("err", err).Error("db.ExecContext last online update error.")
+		_, err := nk.StorageWrite(ctx2, []*runtime.StorageWrite{{
+			Collection:      presenceCollection,
+			Key:             presenceKeyLastOnline,
+			UserID:          userID,
+			Value:           lastOnlineValue(time.Now().UTC()),
+			PermissionRead:  1, // Owner read.
+			PermissionWrite: 0, // No client write.
+		}})
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			logger.WithField("err", err).Error("last online update error.")
 			return
 		}
 	}

@@ -22,7 +22,7 @@ const PLAN_SCHEMA = {
   type: 'object',
   properties: {
     summary: { type: 'string' },
-    skills: { type: 'array', items: { type: 'string' }, description: 'Project skills that apply, e.g. nakama-feature, survival-command' },
+    skills: { type: 'array', items: { type: 'string' }, description: 'Project skills that apply, e.g. nakama-feature, plus any genre skill the active genre document lists' },
     contract: { type: 'string', description: 'RPC IDs, hooks or events, request and response shapes, caller rules, error codes, notification codes' },
     records: { type: 'string', description: 'Each collection/key/owner, permissions, version strategy, and what commits together' },
     rules: { type: 'string', description: 'Pure rule functions with their signatures and invariants' },

@@ -1,121 +1,90 @@
 ---
 name: survival-command
-description: Implement a survival-strategy settlement command (build, train, research, assign workers, speed up, cancel, contribute) with offline production settlement, request receipts, and one atomic commit. Use when the active context imports context/genres/survival-strategy.md and a feature changes a player's settlement.
+description: Implement a survival-strategy base command (build, train, research, assign workers, heal, speed up, cancel) with offline advance, request receipts, and one atomic commit. Use when the active context imports context/genres/survival-strategy.md and a feature changes one player's base.
 ---
 
-# Settlement command
+# Base command
 
-Follow the `nakama-feature` skill for the contract, registration, exposure hook, and checks. This skill adds the genre's command shape. The game document supplies names, numbers, and the decisions the genre document lists. Ask for any it doesn't settle.
+Follow the `nakama-feature` skill for the contract, registration, and checks. This skill adds the genre's command shape, and the shape is compiled code: `internal/survival` holds it: `state.go` the base, `advance.go` the `advance` rule, `build.go` the `startBuild` and `cancelBuild` rules, and `rpc.go` `commandRPC`, which gives any new rule the identity check, receipt, advance, one atomic commit, and bounded retry. **To add a command, write its pure rule and request and outcome types in a new file in `internal/survival` (beside `build.go`), add a small `rule` adapter like `startBuildRule`, and register it in `survival.Register`.** `internal/deposit` is the reference for the version with a wallet and due work. Extend the existing `base` and `tuning` types rather than writing new ones; the sections below describe what they must keep. The genre document's invariants (I1 to I14) are the rules this skill must satisfy, and the game document supplies names, numbers, and decisions. Ask for any decision the genre's table lists that the game document does not settle.
 
-## State shapes
+## 1. The base
+
+The base is one object per player and world: collection and key per the game's key scheme, owner = player, read 1, write 0, and its collection (`survival.Collection`) in the `exposure.Register` list. Keep these fields and add the title's:
 
 ```go
-// Server-owned: collection "settlement", key = world ID, owner = player, read 1, write 0.
-type settlement struct {
-	Balances      map[string]int64 `json:"balances"`       // integer milli-units: no float drift
-	Remainders    map[string]int64 `json:"remainders"`     // fractional carry, so settling often == settling once
-	Workers       map[string]int64 `json:"workers"`        // assignment -> count
-	Queues        []queueEntry     `json:"queues"`
-	SettledAtUnix int64            `json:"settled_at_unix"` // last settlement time
-	Revision      int64            `json:"revision"`       // bumps on every change; clients reconcile against it
+type base struct {
+	Balances   map[string]int64 `json:"balances"`   // integer units at the game's scale (I3)
+	Remainders map[string]int64 `json:"remainders"` // carried fractions, so advancing often equals advancing once
+	Workers    map[string]int64 `json:"workers"`    // assignment -> count
+	Buildings  map[string]int64 `json:"buildings"`
+	Units      unitCounts       `json:"units"`      // ready, wounded, away
+	Queues     []queueEntry     `json:"queues"`
+	ProtectedUntilUnix int64    `json:"protected_until"`
+	AdvancedAtUnix     int64    `json:"advanced_at"`
+	Revision           int64    `json:"revision"` // bumps on every change; clients reconcile against it
 }
 
 type queueEntry struct {
 	JobID        string           `json:"job_id"`
-	Slot         int              `json:"slot"`
 	Target       string           `json:"target"`
 	Quantity     int64            `json:"quantity"`
 	Reserved     map[string]int64 `json:"reserved"`
 	FinishUnix   int64            `json:"finish_unix"`
-	RuleRevision int              `json:"rule_revision"` // which tuning table priced it
-}
-
-// Server-owned: collection "receipt", key = request ID, owner = player, write 0, created with version "*".
-type receipt struct {
-	Op        string          `json:"op"`
-	ArgsHash  string          `json:"args_hash"`  // sha256 of the canonical request
-	Outcome   json.RawMessage `json:"outcome"`    // the response returned the first time
-	CreatedAt int64           `json:"created_at"`
+	RuleRevision int              `json:"rule_revision"` // which tuning priced it
 }
 ```
 
-Adjust the fields to the title, but keep the integer units, the remainders, the settlement time, and the revision.
+Use `receipt.Read` and `receipt.Write` from `internal/receipt` for the receipt. Do not add a receipt type of your own.
 
-## Pure rules (no `nk`, no clock)
+## 2. Pure rules
 
-```go
-// settle advances s to now: accrues production and completes due queue entries
-// in time order, splitting the interval at every completion, cap hit, or shortage
-// so each segment uses the rates in force during it.
-func settle(s settlement, now time.Time, rules tuning) settlement
+Write the rules as functions of explicit state and time, with the genre's signatures:
 
-// One function per command: validates against the already-settled state and
-// returns the new state and the client-facing outcome, or a *runtime.Error.
-func startBuild(s settlement, req startBuildRequest, now time.Time, rules tuning) (settlement, startBuildOutcome, error)
-```
+- `advance(b base, now time.Time, rules tuning) base` accrues production and upkeep and completes due queue entries in time order. It splits the interval at every completion, cap hit, upkeep shortage, and protection change, so each segment uses the inputs in force during it (I2, I13).
+- `<cmd>(b base, req <cmd>Request, now time.Time, rules tuning) (base, <cmd>Outcome, error)` validates against the already-advanced base and returns the new base and the outcome, which carries the cost charged. A rejection is a `*runtime.Error` (code 9 for unaffordable, 3 for invalid input).
 
-The ordering rule: a command that changes a rate, cap, or assignment calls `settle` first, so time already elapsed accrues under the old inputs. Simultaneous completions use the game's recorded tie-break.
+Tests, table-driven, with a controlled `now`:
+- Advancing at many points between t0 and t1 equals advancing once at t1, including across a rate change and across the point where upkeep exhausts a stock.
+- A job finishing exactly at `now` is complete, and one second later is not.
+- A cap reached mid-interval stops accrual at the cap.
+- A command that can't be afforded after advancing is rejected with code 9 and leaves the base unchanged.
+- Equal-time completions resolve in the game's recorded order.
 
-Test cases to write:
-- Settling at many points between t0 and t1 equals settling once at t1, including across a rate change.
-- A job finishing exactly at `now` is complete. A job one second later is not.
-- A cap reached in the middle of an interval stops accrual at the cap.
-- A command that can't be afforded after settlement is rejected with code 9 and leaves the state unchanged.
+## 3. One attempt
 
-## One attempt of the command
+Follow `openDepositOnce`:
 
-```go
-func startBuildOnce(ctx context.Context, nk runtime.NakamaModule, userID, worldID string, req startBuildRequest, now time.Time) (json.RawMessage, error) {
-	objs, err := nk.StorageRead(ctx, []*runtime.StorageRead{
-		{Collection: "settlement", Key: worldID, UserID: userID},
-		{Collection: "receipt", Key: req.RequestID, UserID: userID},
-	})
-	if err != nil { return nil, err }
-	settleObj, receiptObj := pick(objs, "settlement"), pick(objs, "receipt")
+1. Read the base and the receipt in one `StorageRead` and find each with `rpcutil.FindObject`.
+2. `receipt.HashArgs`, then `receipt.Check`. A found receipt returns the recorded outcome and applies nothing.
+3. `advance`, then the command rule, then `Revision++`.
+4. Commit in one `MultiUpdate` (or `StorageWrite` when no wallet changes): the base with the version you read (`"*"` if absent), the receipt via `receipt.Write`, and any due work via `duework.Schedule` (`survival-deadline`). Include any shared record the command touches, version-checked, in the same commit (I4).
+5. The caller wraps the attempt in `rpcutil.RetryOnConflict` with the game's retry limit, validates the request ID with `receipt.ValidRequestID`, and sends notifications only after the commit.
 
-	argsHash := hashRequest("start_build", req)
-	if receiptObj != nil { // A repeat: return the first outcome, apply nothing.
-		var r receipt
-		if err := json.Unmarshal([]byte(receiptObj.GetValue()), &r); err != nil { return nil, err }
-		if r.Op != "start_build" || r.ArgsHash != argsHash {
-			return nil, runtime.NewError("request id reused with different arguments", 3)
-		}
-		return r.Outcome, nil
-	}
-	if settleObj == nil { return nil, runtime.NewError("settlement not found", 5) }
+## 4. Speed-up, cancel, and heal
 
-	var s settlement
-	if err := json.Unmarshal([]byte(settleObj.GetValue()), &s); err != nil { return nil, err }
-	s = settle(s, now, currentTuning)
-	s, outcome, err := startBuild(s, req, now, currentTuning)
-	if err != nil { return nil, err } // a *runtime.Error goes back to the client
-	s.Revision++
+These are commands on the same record and follow the same attempt:
 
-	outJSON, _ := json.Marshal(outcome)
-	sJSON, _ := json.Marshal(s)
-	rJSON, _ := json.Marshal(receipt{Op: "start_build", ArgsHash: argsHash, Outcome: outJSON, CreatedAt: now.Unix()})
-	_, err = nk.StorageWrite(ctx, []*runtime.StorageWrite{ // all or nothing
-		{Collection: "settlement", Key: worldID, UserID: userID, Value: string(sJSON),
-			Version: settleObj.GetVersion(), PermissionRead: 1, PermissionWrite: 0},
-		{Collection: "receipt", Key: req.RequestID, UserID: userID, Value: string(rJSON),
-			Version: "*", PermissionRead: 0, PermissionWrite: 0},
-	})
-	if err != nil { return nil, err } // ErrStorageRejectedVersion -> the caller retries the whole attempt
-	return outJSON, nil
-}
-```
+- **Speed-up:** advance first, then check the job ID and that the job is still queued, then charge and move `FinishUnix` under the game's refund and cost policy. Never charge for a finished job.
+- **Cancel:** advance first, then check the job is still queued, release `Reserved` to the balances, and remove the entry in the same write. A cancel and a completion race on the base's version, so exactly one wins (I10).
+- **Heal:** a queue whose capacity is the game's healing capacity. Moving a unit from wounded to ready, or discarding it past the overflow rule, happens in the completion step of `advance` (I2).
 
-Notes:
-- The caller wraps this in the bounded retry loop from `nakama-feature`. A concurrent duplicate loses the receipt's `"*"` race, retries, and returns the winner's outcome.
-- If the command also moves a Nakama wallet balance, replace `StorageWrite` with `nk.MultiUpdate` that includes the wallet update.
-- If it touches a shared record (a tile, an alliance project), read it in the same batch and include it in the same version-checked write. If it schedules a shared deadline, write the due event in the same commit (`survival-deadline` skill).
-- Validate `req.RequestID` (non-empty, bounded length, a safe key). Expire receipts on the game's retention window, either with a periodic cleanup or by storing the date in the key.
-- Reads (`get_settlement`) also call `settle` before returning, but write only if the game wants settlement persisted on read. Either way, two reads at the same `now` must agree.
+Add a test that reserve, cancel, and complete conserve resources and units: the sum of balances, reserved, and spent is unchanged by a cancel.
+
+## 5. Reads
+
+A read RPC (`get_base`) advances the base before returning it and writes it back only if the game's persist-on-read decision says so. Either way, two reads at the same `now` agree. Return the caller's own base only (I12).
+
+## Client contract
+
+[contract.md](contract.md) lists every RPC with its request and response, the notification codes, and the battle match's op codes. A game copies what it uses into its game document's Client contract table, and updates it whenever one changes.
 
 ## Done means
 
 Everything in `nakama-feature`'s checklist, plus:
-- [ ] `settle` runs before the rule, and online and offline settlement agree in tests.
-- [ ] The receipt and the state commit together, a duplicate returns the first outcome, and reuse with different arguments is rejected.
+
+- [ ] `advance` runs before the rule, and its additivity is tested (I2, I3).
+- [ ] The base, receipt, and any due work commit together, a duplicate returns the first outcome, and reuse with different arguments is rejected (I4, I5).
 - [ ] Every shared record touched is version-checked in the same commit.
-- [ ] Settlement and receipt collections are covered by the client-write block hook.
+- [ ] Reservations are released or consumed exactly once, including cancel (I10).
+- [ ] The base collection is in the `exposure.Register` list.
+- [ ] Every "the game's" choice used above is a row in the game document.

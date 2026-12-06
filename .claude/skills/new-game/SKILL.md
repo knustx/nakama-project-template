@@ -24,7 +24,9 @@ Copy `context/games/_template.md` to `context/games/<title>.md`. Fill in `<Title
 
 ## 2. Interview
 
-Ask for the premise first. Then read the genre document's "Decisions a title records before implementing" table and add one Decisions row per item. Ask about each, grouping related questions. Give options and a recommendation, and let the team defer any of them. Record each answer with who decided and today's date. Record a deferred item as `deferred`: features that depend on it will ask again. Fill in Vocabulary and Selected features from the same conversation where the team has answers.
+Ask for the premise first. Then ask which of the genre's mechanics the title uses (the genre document's Mechanics table) and record them in Selected features: leaving one out is a decision too.
+
+Then read the genre document's "Decisions a title records before implementing" table. If it has a "Needed for" column, interview only the rows marked `always` and the rows whose "Needed for" names a selected mechanic; record every other row as `n/a`, so a later change in scope shows what was skipped. Add one Decisions row per item. Ask about each, grouping related questions. Give options and a recommendation, and let the team defer any of them. Record each answer with who decided and today's date. Record a deferred item as `deferred`: features that depend on it will ask again. Fill in Vocabulary from the same conversation where the team has answers.
 
 ## 3. Game-level CLAUDE.md and README
 
@@ -37,7 +39,7 @@ The template's own `CLAUDE.md` and `README.md` describe maintaining the template
 
 Ask for the Go module path (suggest `github.com/<owner>/<title>-server`). Then:
 
-- Change the `module` line in `go.mod`, every import of the old module path in `*.go`, and `go_package` in `api/*.proto` (and the generated `*.pb.go` import paths if they reference it).
+- Change the `module` line in `go.mod`, every import of the old module path in every `.go` file, including those under `internal/` (find them with `grep -rl <old-module-path> --include='*.go' . | grep -v vendor`), and `go_package` in `api/*.proto` (and the generated `*.pb.go` import paths if they reference it).
 - Change `GOPRIVATE` in the `Dockerfile` to the new path.
 - In `docker-compose.yml`, rename `container_name` values from `template_nk_*` to `<title>_nk_*`.
 - Run `make check`.
@@ -55,9 +57,12 @@ Ask for the Go module path (suggest `github.com/<owner>/<title>-server`). Then:
 Offer to remove the template's reference features:
 
 - **Tic-tac-toe:** `match_handler.go`, `match_rpc.go`, `ai.go`, `api/xoxoapi.*`, and their registrations in `InitModule`.
-- **Daily reward:** `daily_rewards.go` and its registration. The core document and the `nakama-feature` skill point to it as the reference player command, so recommend keeping it until the game has its own command built on the same pattern.
+- **Daily reward:** `daily_rewards.go`, `daily_rewards_test.go`, and its registration. Remove `rewardCollection` from the `exposure.Register` list in `main.go` with it. The core document and the `nakama-feature` skill point to it as the reference player command, so recommend keeping it until the game has its own command built on the same pattern.
+- **Deposit:** the `internal/deposit` package and its `deposit.Register` call in `InitModule` (and `deposit.Collection` in the `exposure.Register` list). It is the reference for a receipt command with due work, so recommend keeping it until the game has its own.
 
-Remove only what the team agrees to, then run `make check`.
+- **Survival core** (the `internal/survival` package and its `survival.Register` call in `InitModule`): keep it when the genre is `survival-strategy`, and replace its placeholder names and numbers (`defaultTuning`, the resource and building constants) with the game document's Vocabulary and Tuning. Remove the package, its `survival.Register` call, and `survival.Collection` from the `exposure.Register` list, for any other genre.
+
+Always keep the infrastructure packages: `internal/rpcutil`, `internal/receipt`, `internal/exposure`, and `internal/duework`. If the game has no due work at all, the worker can stay running with no kinds registered. Remove only what the team agrees to, then run `make check`. If `internal/deposit` is removed, the `unused` linter will flag any helper nothing else calls: delete the helper or add the game's first command that uses it.
 
 ## 6. Report
 

@@ -11,9 +11,7 @@
       "Bash(go test:*)",
       "Bash(gofmt:*)",
       "Bash(go doc:*)",
-      "Bash(go list:*)"
-    ],
-    "ask": [
+      "Bash(go list:*)",
       "Bash(docker:*)",
       "Bash(docker compose:*)"
     ]

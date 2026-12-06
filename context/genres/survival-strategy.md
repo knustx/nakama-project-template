@@ -2,89 +2,145 @@
 
 @../core/nakama-go.md
 
-This document holds the constructs shared by persistent survival-strategy games on Nakama: settlements that produce while players are offline, timed queues, expeditions on a shared map, alliances, and encounters. It builds on the core document's storage, commit, and exposure rules and does not repeat them. A title owns its resource names, formulas, tables, combat rules, and timing policy, and records them in `context/games/<title>.md`. Collection, key, and RPC names below are illustrative.
+This document holds the constructs shared by persistent survival-strategy games on Nakama: bases that produce and consume while their players are offline, timed queues, expeditions on a shared map, heroes, alliances, fights, and world events. It builds on the core document's storage, commit, receipt, and exposure rules without repeating them. A title owns its names, formulas, tables, and timing policy, and records them in `context/games/<title>.md`. Names below are illustrative.
+
+## Terms
+
+| Term | Meaning |
+| --- | --- |
+| Base | A player's own durable record. A title names it (camp, outpost, vault). |
+| Advance | Catching a base up to a time: production, upkeep, and finished jobs. |
+| Apply | Committing a result (an arrival, a fight, a payout) exactly once. |
+| Due work | A durable item the worker applies at a time (`internal/duework`). |
+| Receipt | The record that makes a command safe to retry (`internal/receipt`). |
+| Hero | A character with a rarity (strength, odds, growth cap), a class (its perk), and a status (idle, away, wounded). Enemies have a type and a tier. |
+| Revision | A counter on a record that bumps on every change, so a stale reference is detectable. |
+| Effective time | When an event takes effect, not when the server processes it. |
 
 ## Decisions a title records before implementing
 
-Ask the user for any of these that the game document does not settle and that the feature depends on. Record the answers in the game document.
+Ask the user for any row the game document does not settle and that the feature depends on. "Needed for" names the mechanic that makes the row relevant: record `n/a` when the title doesn't use it.
 
-| Decision | Why it matters |
+| Decision | Needed for |
 | --- | --- |
-| World identity and key scheme | Every shared record key includes the world ID, so worlds never collide. |
-| Time unit and rounding | Production and queue math must give the same result whether settled once or many times. |
-| Fractional-production representation | Integer milli-units or similar. Floats drift. |
-| Simultaneous-event order and tie-break | Two events due at the same instant must resolve the same way every time. |
-| Due-event store for shared deadlines | A server-owned storage collection queried through a storage index, or a custom table with its own migrations. Affects crash recovery. |
-| Payload encoding | JSON structs or `api/*.proto`. |
-| Client exposure policy | Which built-in client APIs stay open (see below). |
-| Receipt retention window | How long a repeated request ID returns the original outcome. |
+| World identity and key scheme (every shared key includes the world ID) | always |
+| Time unit and rounding | always |
+| Fractional representation: integer scale for rates and remainders | always |
+| Simultaneous-event order and the source of `seq` | always |
+| Tuning source, and whether an in-flight job keeps the rule revision that priced it | always |
+| Payload encoding (JSON structs or `api/*.proto`) | always |
+| Request ID format: charset, maximum length, who generates it (`receipt.ValidRequestID` is the default) | always |
+| Receipt retention window and cleanup method | always |
+| Command conflict retry limit | always |
+| Persist-on-read: does a read RPC write the advanced base | always |
+| Base layout: one object, or when to split it | always |
+| Client exposure policy | always |
+| Upkeep and shortage effect | pressure |
+| Casualties, the wounded pool, healing capacity and its overflow rule | pressure, encounters |
+| Hero roster: rarities (odds, caps, strength), classes and their perks, hero stats | heroes |
+| Recruit cost and odds, the pity rule, what a duplicate gives | heroes |
+| Hero growth: level and star costs and effects, wound recovery time | heroes |
+| Enemy roster (types, tiers, loot), where guardians stand and how they respawn | encounters |
+| Combat model: power formula, roll spread, casualty and wounded split | encounters |
+| Protection: what grants it, what breaks it, what it blocks | pressure, encounters |
+| Speed-up and cancel/refund policy | queues |
+| Worker tick, claim expiry, retry limit, and what happens to parked items | deadlines |
+| Which outcomes are due work (must land while the player is offline) and which wait for their next request | deadlines |
+| Map model, tile key scheme, region size | map |
+| Visibility model: fog, scouting, what a march reveals | map |
+| Update transport and reconcile model (snapshot by revision is the default) | map |
+| Where an expedition lives: in the owner's base, or as a shared record | expeditions |
+| Expedition limits, recall rules, arrival-conflict rule | expeditions |
+| Gathering rate, capacity, depletion and respawn | expeditions |
+| Alliance admission, how long before a member sees allies' positions, roles and what each may do, rejoin cooldown after a removal, leadership transfer, projects and what they give | alliances |
+| Encounter mode per type, and the randomness source (a recorded seed) | encounters |
+| Interactive-encounter recovery: void and refund, auto-resolve from commitments, or rematch | encounters |
+| Siege and rally rules: window, size, who leads | sieges |
+| World-event calendar: periods, durations, modifiers, which events are waves and what they send | world events |
 
-## Records and ownership
+## Records
 
-| Construct | Owner and permissions | Notes |
+| Construct | Owner, read/write | Required fields |
 | --- | --- | --- |
-| Settlement (balances, workers, buildings, queues, last settlement time) | Player-owned, read 1, write 0 | One object while size and contention allow, so a command commits one version-checked write. |
-| Command receipt | Player-owned, read 0 or 1, write 0 | Key `<request_id>`, created with version `"*"`. Stores the operation, a hash of its arguments, and the outcome. |
-| Map tile | System-owned, read 2, write 0 | Key includes world and coordinates. Holds the occupant, remaining stock, and revision. |
-| Expedition | System-owned (or player-owned), write 0 | Independent identity. Phase, units, destination, deadlines, cargo, revision. |
-| Due event | System-owned, write 0 | Due time, target record and revision, claim owner and claim expiry. |
-| Alliance | Nakama Group for membership and roles | Treasury and projects are system-owned records keyed by group ID. |
-| Encounter outcome | System-owned, write 0 | Keyed by encounter ID, so settlement applies once. |
+| Base | Owner = player, 1/0 (only the server writes) | position, balances, remainders, caps, workers, buildings, units (ready, wounded, away), heroes, queue, expeditions, `protected_until`, incoming attacks, reports, alliance cache, `advanced_at`, `revision` |
+| Receipt | Owner = player, 0/0, version `"*"` | op, args hash, outcome, created-at |
+| Tile | System, 0/0 | resource, stock, guardian-down time, revision |
+| Expedition | Inside the owner's base while only they need it; system, 0/0, owner ID in the value once others must see it | phase, units, origin, destination, deadlines, cargo, revision |
+| Due work | System, 0/0 (`internal/duework`) | kind, due time, `seq`, payload with target key and revision |
+| Alliance | System, 0/0, keyed by group ID. The truth for membership and roles; the Nakama group only mirrors it | leader, admins, roster, rejoin bars, level, project, revision |
+| Rally | System, 0/0 | leader, target, deadline, members and their units, tuning revision |
+| Marker | System, 0/0 | a base's or march's place, for map views; nothing that may not be shown |
+| Hero | Inside the base (heroes by ID, with level, stars, shards, status) | level, stars, shards, status, wounded-until |
+| Encounter | System, 0/0 (the seed must never reach a client) | frozen party, seed, enemy, deadline, match |
+| Report | Inside the defender's base (the newest ten) | who attacked, outcome, losses, loot |
 
-Return only what the caller may see. Never return another player's full settlement or hidden map state.
+Shared records are read-0 on purpose: other players see them only through RPCs that filter by visibility (I12). A record whose read permission is public cannot hide anything. World events are not records: they are a calendar in the tuning, a pure function of time.
 
-**Exposure policy for this genre.** Clients change game state only through RPCs. Block client storage writes and deletes to every game collection, and block authoritative leaderboard writes. If alliances have rules about creation, joining, or roles, route those operations through RPCs and block the direct group APIs. The `survival-command` skill covers the hook code.
+## Invariants
 
-## Commands
+Reviews cite these by number.
 
-A command is an authenticated RPC that expresses intent: a queue slot and quantity, not a price or a finish time. The handler derives the actor from the context, then:
+1. **Intent only.** Clients send intent (a slot and a quantity), never a price, duration, or outcome. The server derives the actor, costs, and times.
+2. **Advance first.** Every command, read, and event advances the base to its effective time before it reads a balance or changes an input, using the old inputs, and splits the interval at each completion, cap hit, upkeep shortage, protection change, and world-event change.
+3. **Additive.** Advancing once or many times gives the same result: integer units, carried remainders, no floats.
+4. **One commit per transition.** Every touched record (version-checked), the receipt, and any scheduled due work commit together or not at all.
+5. **Receipts.** A repeated request ID returns the recorded outcome. The same ID with different arguments is rejected (code 3).
+6. **Revisions.** Every shared record carries a revision. Due work records the revision it was scheduled against, and a stale item is discarded.
+7. **Due-time state.** Late processing uses the state as of the due time, in order: an attack due at 10:00 meets the 10:00 garrison even if processed at 10:02. So a base is never advanced past a due step that has not been applied (a command waits for it), including an attack marching on it.
+8. **Apply once.** Each result has one record whose phase changes under a version check in the same commit as its effects.
+9. **Order.** The worker tries due work in `(due, seq, id)` order, but a failed item is retried later, so a later item can overtake it. Work that must not overtake another is one item, or errors until the earlier one is applied. A version check picks the winner of a write; it does not order events.
+10. **Reservations.** Whatever a command reserves (resources, units, slots) is released or consumed exactly once, including on cancel, recall, and failure.
+11. **Membership at commit.** Membership and role are read from the alliance record, and written back under that version, in the commit that depends on them. Operations with alliance rules go only through RPCs.
+12. **Per viewer.** Output is filtered for the viewer, published after the commit, and pushes are hints: a client that misses one recovers from a snapshot.
+13. **Pressure and protection at effective time.** Upkeep, shortage, and protection are evaluated at the event's effective time, not the processing time.
+14. **Seeded randomness.** Any random outcome comes from a seed recorded before the outcome, so a retry or a replay gives the same result.
 
-1. Reads the settlement and other affected records, along with their versions.
-2. Settles elapsed production and due private jobs up to `now`, with the rules below.
-3. Validates the transition and computes costs, durations, and finish times on the server.
-4. Commits the new state and the receipt in one batch (`MultiUpdate` if a wallet changes).
-5. On a repeated request ID, returns the recorded outcome. On a version conflict, reloads and goes back to step 1, a bounded number of times.
-6. Sends notifications only after the commit. A client that misses one recovers from durable state.
+## Command and rule shapes
 
-Rules are plain Go functions such as `settle(state, now) state` and `startBuild(state, req, now) (state, cost, error)`, with no `nk` or clock inside. The same function then serves a player command, a scheduled event, and a test. The `survival-command` skill is the procedure.
+A command is an authenticated RPC with a request ID (`commandRPC`): read the base and receipt, check the receipt, advance, run the rule, commit once, notify after. Rules are plain Go with no `nk` and no clock:
+
+- `advance(b base, now time.Time, rules tuning) base`
+- `<cmd>(b base, req <cmd>Request, now time.Time, rules tuning) (base, <cmd>Outcome, error)`, the outcome carrying the cost charged
+- `resolve<Kind>(in <kind>Input, dueAt time.Time, rules tuning) <kind>Result`, for a shared event, called with its due time
+
+The same function serves a command, a due-work handler, and a test.
 
 ## Mechanics
 
-| System | Durable state | How the server advances it |
+| Mechanic | Durable state | Procedure |
 | --- | --- | --- |
-| Population and production | Workers, assignments, balances, caps, rate inputs, last settlement time | Accrue elapsed production before any read or command that depends on a balance. Before changing a rate, cap, or assignment, settle up to that moment with the old inputs. Split the interval at due upgrades, cap hits, and shortages. Carry fractional remainders so many small settlements equal one large one. |
-| Construction, research, training, healing | Queue entry: job ID, target, quantity, reserved resources, finish time, rule revision | Start charges resources and takes a slot in one commit. Completion applies the grant and removes the entry in the same write. Speed-up and cancel settle due work first, then check the job ID and state before charging or refunding. |
-| Expeditions and gathering | Expedition phase, units, destination, deadlines, cargo; tile occupant and stock | Dispatch reserves units and creates the expedition together. Arrival decides tile ownership. Recall or depletion settles gathered amounts against rate, stock, and capacity. Return credits the settlement and releases units exactly once. Every transition version-checks every record it touches. |
-| Alliances | Group membership and roles; treasury and project records | Check membership and role on the server at commit time. A contribution debits the contributor and advances the project in one commit. Check the project's phase and remaining capacity, so concurrent donations complete it only once. |
-| Encounters | Participants, commitments, encounter ID; outcome record | An automatic encounter resolves from the state at its effective time, using the title's rules. An interactive one uses an authoritative match (`nakama-match` skill) to validate inputs and broadcast. Either way, the result is applied in one settlement keyed by encounter ID, and the title defines recovery if the match stops before settling. |
-| Shared map and reconnect | Tile and expedition records with revisions | Send updates only to clients that can see the region. Publish only committed changes. A reconnecting client fetches a fresh snapshot or reconciles from a known revision. A disconnected player cannot block an arrival from resolving. |
+| Production, upkeep, shortage | balances, remainders, caps, workers | `survival-command` |
+| Queues (build, research, train, heal), speed-up, cancel | queue entries: job ID, target, quantity, reserved, finish time, rule revision | `survival-command` |
+| Shared deadlines | due work | `survival-deadline` |
+| World events and threat waves | a calendar in the tuning; reports in the base | `survival-deadline` |
+| Training, healing | queue entries of kind train and heal; ready, away, and wounded unit counts | `survival-command` |
+| Heroes: recruit, level, star, status | heroes, shards, pity counter | `survival-hero` |
+| Expeditions and gathering | expeditions, tile records | `survival-expedition` |
+| Shared map and reconnect | tiles, markers; change hints on streams | `survival-map` |
+| Alliances, projects, rallies | the alliance record, rally records | `survival-alliance` |
+| Fights: guardians, attacks, protection, interactive battles | encounter records, wounded pool, `protected_until`, incoming marks | `survival-encounter` |
 
-## Deadlines
+## Exposure policy
 
-**Private deadlines** (a player's own queues and production) settle on access: every operation that depends on the settlement first advances it to the effective time of each due event, in order. Late processing must use the state as of each event's due time. If an attack was due at 10:00 and training completed at 10:01, resolving the attack at 10:02 uses the 10:00 garrison.
-
-**Shared deadlines** (arrivals, sieges, world events) must resolve even when every player involved is offline, so they need a durable due-event record and a worker:
-
-- The due event is written in the same commit as the transition that schedules it.
-- The worker (a goroutine from `InitModule`, stopped in the shutdown hook) claims due events with a version-checked write and a claim expiry, applies them, and marks them done in the same commit as their effect.
-- Before applying an event, the worker checks the target's phase and revision. An arrival made stale by a recall is discarded.
-- Events that touch the same tile are applied one at a time, in the title's order. A version check only picks which write wins; it does not order events.
-- On startup the worker settles overdue events, and expired claims are taken over by the next pass.
-
-The `survival-deadline` skill is the procedure.
+Clients change game state only through RPCs. Add every game collection to the `exposure.Register` list in `main.go` (`internal/exposure`), which blocks client storage writes and deletes. Make rankings authoritative leaderboards (clients cannot write them) or block the write hook with `exposure.Deny`, and, if alliances have rules about creation, joining, or roles, block the direct group APIs (`survival-alliance`). Record which built-in APIs stay open in the game document.
 
 ## What to verify
 
-- **Rule tests with a controlled clock:** online and offline production agree across a rate change; a queue completes just before, at, and after its deadline; simultaneous events resolve in the recorded order.
-- **Command tests:** the same request ID twice gives one effect; two concurrent spends against one balance give one success; a stale-version retry recomputes.
-- **Worker tests:** a crash after commit but before acknowledgment gives one outcome after restart; two arrivals racing for one tile resolve in order; a recalled expedition's stale arrival is discarded.
-- **Live tests (with the `nakama-verify` skill, when the user asks):** authenticated RPC calls change durable state as specified; a reconnecting client recovers state it missed.
+- **Rules, with a controlled clock:** advancing at many points equals advancing once, across rate changes, shortage, and world events; a job completes just before, at, and after its deadline; simultaneous events resolve in the recorded order.
+- **Commands:** the same request ID twice gives one effect, with other arguments it is rejected; a rejected command leaves every base unchanged; units, resources, and reservations are conserved, across every base a fight touches.
+- **Due work:** a stale item is a no-op; applying one twice changes nothing; equal due times resolve by `seq`.
+- **Live (`nakama-verify`, when the user asks):** a call changes durable state as specified, due work resolves with the player offline, and a reconnecting client recovers state it missed.
 
 ## Skills
 
 | Skill | Use for |
 | --- | --- |
-| `survival-command` | Any settlement command: settle, validate, commit with receipt, retry |
-| `survival-deadline` | Scheduling and resolving shared deadlines with due events and a worker |
+| `survival-command` | A command that changes one base: build, train, research, assign, heal, speed up, cancel |
+| `survival-deadline` | Something that must resolve on time with every involved player offline; the world-event calendar |
+| `survival-expedition` | Dispatch, march, arrive, gather, recall, return |
+| `survival-map` | Region reads, visibility, publishing changes, reconnect |
+| `survival-alliance` | Roster and roles, projects, rallies, closing the group APIs |
+| `survival-hero` | Heroes: rarity, class, recruit odds and pity, levels, stars, status |
+| `survival-encounter` | Guardians, attacks, protection, interactive battles, casualties |
 
-The core skills and workflows apply as well. When the `nakama-review` workflow runs, it reviews against this document too.
+The core skills and workflows apply as well. When the `nakama-review` workflow runs, it reviews against this document, citing invariants by number.

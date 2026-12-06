@@ -54,6 +54,7 @@ Start `claude` in the repository root. Its context loads in layers: this game's 
 | Task | Use |
 | --- | --- |
 | Build a feature end to end | `nakama-build` workflow |
+| Follow a genre procedure (a command, a deadline, and so on) | The skills listed in the <genre> genre document's Skills table |
 | Review a change | `nakama-review` workflow |
 | Ship a feature branch (PR, CI, squash-merge, cleanup) | `/land` |
 | Runtime verification | `/nakama-verify` |

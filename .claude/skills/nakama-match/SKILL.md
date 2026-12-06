@@ -1,6 +1,6 @@
 ---
 name: nakama-match
-description: Add or change a Nakama authoritative match (runtime.Match) in the Go plugin — lifecycle methods, labels, op codes, dispatcher broadcasts, and durable settlement of results. Use when a feature needs server-run realtime gameplay.
+description: Add or change a Nakama authoritative match (runtime.Match) in the Go plugin — lifecycle methods, labels, op codes, dispatcher broadcasts, and durable commit of results. Use when a feature needs server-run realtime gameplay.
 ---
 
 # Add an authoritative match
@@ -22,9 +22,9 @@ The reference is `match_handler.go` (lifecycle, label, op codes), `match_rpc.go`
 3. **`MatchJoinAttempt`** returns `(state, accept bool, reason string)`. Check capacity, permission, and reservations. Don't trust client metadata.
 4. **`MatchJoin` and `MatchLeave`** track presences. A leave may be a disconnect: keep the player's slot for a grace period if the game supports rejoining, and send the full current state to a rejoining presence.
 5. **`MatchLoop(messages)`** validates each message's sender, op code, and payload against the state, applies legal inputs, and broadcasts with `dispatcher.BroadcastMessage(opCode, data, presences, nil, true)`. Return `nil` to end the match, for example after the empty-tick limit in the reference.
-6. **`MatchTerminate`** runs on server shutdown with `graceSeconds`. Settle or persist recoverable state there.
+6. **`MatchTerminate`** runs on server shutdown with `graceSeconds`, but only when `shutdown_grace_sec` is greater than 0 (`local.yml` sets it). The match keeps running until it returns a nil state or the grace period ends, so return nil once state is persisted. Persist recoverable state there, and also as the match goes, because a crash gives no terminate call.
 7. **`MatchSignal`** lets other server code send data to the match through `nk.MatchSignal(ctx, matchID, data)`. Return `(state, response)`.
-8. **Settlement.** When the outcome is final, apply it with one atomic, idempotent commit keyed by match ID (the `nakama-feature` skill, step 3). Only then broadcast the result.
+8. **Committing the result.** When the outcome is final, apply it with one atomic, idempotent commit keyed by match ID (the `nakama-feature` skill, step 3). Only then broadcast the result.
 9. **Finding matches.** An RPC calls `nk.MatchList` with a label query, and `nk.MatchCreate(ctx, name, params)` if none fits. Close the client's direct `MatchCreate` realtime message with `RegisterBeforeRt("MatchCreate", ...)` if clients must not create matches.
 
 ## Check and report
