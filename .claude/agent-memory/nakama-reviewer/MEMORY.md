@@ -1,0 +1,5 @@
+- [Due-work and deposit weak spots](due_work_patterns.md) — liveness gaps in duework.go/deposits.go: permanent parking, index-only discovery, claim batch stall
+- [Survival handler weak spots](survival_handler_patterns.md) — expedition due handlers: 5-tick parking strands units, base advanced past due, apply-time tuning
+- [Encounter and map weak spots](encounter_map_patterns.md) — shared RNG stream leak, match-restart replay, listable match label, marker scan fallback, watch gating
+- [Survival PvP, rally, alliance weak spots](survival_pvp_alliance_patterns.md) — target-as-member double write, stale Incoming mark, per-member split overflow, non-durable group calls
+- [World events, derived keys, alliance I11](world_events_and_keys_patterns.md) — 128-byte key overflow, wave skipped on job boundary, mid-loop hero recovery, rally role reads unguarded

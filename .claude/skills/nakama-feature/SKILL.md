@@ -5,7 +5,7 @@ description: Add or change a Nakama Go plugin feature — an RPC, a storage-back
 
 # Add a Nakama Go feature
 
-The active context (core, plus genre and game if imported) is already loaded. This skill is the procedure. `daily_rewards.go` is the reference implementation for a storage-and-wallet command.
+The active context (core, plus genre and game if imported) is already loaded. This skill is the procedure. `daily_rewards.go` is the reference for a storage-and-wallet command. `internal/deposit` is the reference for a command with a request receipt and deferred work. The helpers it uses (`internal/rpcutil`, `internal/receipt`, `internal/exposure`, `internal/duework`) are real code: call them rather than rewriting them.
 
 ## 1. Settle the contract first
 
@@ -33,35 +33,36 @@ func rpcDoThing(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runti
 		return "", errNoUserIdFound
 	}
 	var req doThingRequest
-	if err := decodeStrict(payload, &req); err != nil { // json.Decoder + DisallowUnknownFields
+	if err := rpcutil.DecodeStrict(payload, &req); err != nil { // internal/rpcutil: unknown fields rejected
 		return "", runtime.NewError("invalid request", 3)
 	}
 
 	now := time.Now().UTC()
-	for attempt := 1; ; attempt++ {
-		result, err := doThingOnce(ctx, nk, userID, req, now) // read → rule → one atomic commit
-		if err == nil {
-			// Post-commit side effects only: notifications, broadcasts.
-			return encode(result)
-		}
-		if errors.Is(err, runtime.ErrStorageRejectedVersion) && attempt < maxAttempts {
-			continue // Re-read and re-validate; never re-apply a stale decision.
-		}
-		var rtErr *runtime.Error
-		if errors.As(err, &rtErr) {
+	var result doThingResult
+	if err := rpcutil.RetryOnConflict(doThingMaxWrites, func() error { // internal/rpcutil: bounded, re-reads each time
+		var err error
+		result, err = doThingOnce(ctx, nk, userID, req, now) // read → rule → one atomic commit
+		return err
+	}); err != nil {
+		if rtErr, ok := rpcutil.ClientError(err); ok {
 			return "", rtErr // A rule rejection meant for the client.
 		}
 		logger.Error("do_thing failed: %v", err)
 		return "", errInternalError
 	}
+	// Post-commit side effects only: notifications, broadcasts.
+	return encode(result)
 }
 ```
+
+`rpcOpenDeposit` in `internal/deposit` is this handler, written out.
 
 Inside `doThingOnce`:
 - Read every record the decision depends on, and keep each version. Use `"*"` for a record that doesn't exist yet.
 - Call the pure rule.
 - Commit every change in **one** `nk.StorageWrite` batch, or in `nk.MultiUpdate` if a wallet or account changes too. Write server-owned state with `PermissionWrite: 0`. Wallet changes carry ledger metadata with a `reason`.
-- If the command spends or grants and the client may retry, add a receipt record keyed by request ID (version `"*"`) to the same commit. On a repeat, return the stored outcome.
+- If the command spends or grants and the client may retry, add a receipt record keyed by request ID (version `"*"`) to the same commit. On a repeat, return the stored outcome. Use `receipt.ValidRequestID`, `receipt.HashArgs`, `receipt.Read`, `receipt.Check`, and `receipt.Write` from `internal/receipt`; `openDepositOnce` in `internal/deposit` shows the order (read state and receipt together, check the receipt first, then decide).
+- If the result must happen later with nobody connected, write a due-work record in the same commit (`duework.Schedule`) and add a handler with `Worker.Handle`. `internal/duework` explains the pattern and `matureDeposit` is the reference handler.
 
 ## 4. Register it
 
@@ -69,23 +70,9 @@ Add the `initializer.Register*` call in `InitModule` and return its error. Add h
 
 ## 5. Close the client side door
 
-For every new collection a client must not write, make sure a before-hook rejects direct client writes:
+For every new collection a client must not write, add it to the `exposure.Register` list in `main.go`, and export the collection name from the package that owns it. The hooks `internal/exposure` registers reject client writes and deletes to every collection in that set, so one entry covers both. Do not register a second hook for the same operation.
 
-```go
-gameCollections := map[string]bool{"reward": true /*, ... */}
-if err := initializer.RegisterBeforeWriteStorageObjects(func(ctx context.Context, logger runtime.Logger, db *sql.DB, nk runtime.NakamaModule, in *api.WriteStorageObjectsRequest) (*api.WriteStorageObjectsRequest, error) {
-	for _, obj := range in.GetObjects() {
-		if gameCollections[obj.GetCollection()] {
-			return nil, runtime.NewError("writes to this collection are server-only", 7)
-		}
-	}
-	return in, nil
-}); err != nil {
-	return err
-}
-```
-
-Keep a single hook with one collection set, and extend the set instead of registering a second hook for the same operation. Apply the same idea to `RegisterBeforeDeleteStorageObjects` and any other built-in API the game's exposure policy closes. (`api` here is `github.com/heroiclabs/nakama-common/api`.)
+For any other built-in operation the game's exposure policy closes, register `exposure.Deny[T]("message")` for it next to `exposure.Register` in `InitModule`. For a realtime message, `T` is `*rtapi.Envelope` and the ID is the message name (`MatchCreate` is already closed). Before-hooks fire only for client requests, so the server's own `nk.*` calls are unaffected.
 
 ## 6. Check and report
 
@@ -98,7 +85,7 @@ Report which levels you ran, using the core document's verification table. Runti
 - [ ] The contract is written down, and the game document is updated if a decision was made.
 - [ ] The rule is pure and tested at its boundaries.
 - [ ] One atomic commit per transition, version-checked, with a bounded retry.
-- [ ] Server-owned records use write permission 0, and client writes are blocked by a hook.
+- [ ] Server-owned records use write permission 0, and their collection is in the `exposure.Register` list.
 - [ ] Side effects happen only after the commit.
 - [ ] Registered in `InitModule`, with the error returned.
 - [ ] `make check` passes, and the verification level is reported.

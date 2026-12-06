@@ -18,7 +18,8 @@ context/games/<title>/<topic>.md and import them from here, or make them path-sc
 ## Decisions
 
 <!-- One row for each item in the genre's "Decisions a title records before implementing" table, plus any decision made while building.
-Choice is the decision, `deferred`, or `placeholder: <value>`. Features that depend on a deferred row ask before implementing. -->
+Choice is the decision, `deferred`, `placeholder: <value>`, or `n/a` for a row that is only needed by a mechanic this title doesn't use.
+Features that depend on a deferred row ask before implementing. -->
 
 | Decision | Choice | Decided by / date |
 | --- | --- | --- |
@@ -26,7 +27,7 @@ Choice is the decision, `deferred`, or `placeholder: <value>`. Features that dep
 ## Vocabulary
 
 <!-- The title's names for the genre's generic constructs. Code identifiers, collection names, RPC IDs, and client text use these names.
-Example: resource "food" → "rations"; settlement → "camp". -->
+Example: currency "coins" → "gold"; reward → "tribute". -->
 
 | Genre construct | Name in this game | Identifier |
 | --- | --- | --- |

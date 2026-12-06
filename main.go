@@ -17,16 +17,25 @@ package main
 import (
 	"context"
 	"database/sql"
+	"time"
+
 	"github.com/heroiclabs/nakama-common/runtime"
 	"google.golang.org/protobuf/encoding/protojson"
-	"time"
+
+	"github.com/knustx/nakama-project-template/internal/deposit"
+	"github.com/knustx/nakama-project-template/internal/duework"
+	"github.com/knustx/nakama-project-template/internal/exposure"
+	"github.com/knustx/nakama-project-template/internal/receipt"
+	"github.com/knustx/nakama-project-template/internal/rpcutil"
+	"github.com/knustx/nakama-project-template/internal/survival"
 )
 
+// The standard client errors live in internal/rpcutil so every package shares them.
 var (
-	errInternalError  = runtime.NewError("internal server error", 13) // INTERNAL
-	errMarshal        = runtime.NewError("cannot marshal type", 13)   // INTERNAL
-	errNoInputAllowed = runtime.NewError("no input allowed", 3)       // INVALID_ARGUMENT
-	errNoUserIdFound  = runtime.NewError("no user ID in context", 3)  // INVALID_ARGUMENT
+	errInternalError  = rpcutil.ErrInternal
+	errMarshal        = rpcutil.ErrMarshal
+	errNoInputAllowed = rpcutil.ErrNoInputAllowed
+	errNoUserIdFound  = rpcutil.ErrNoUserID
 	errUnmarshal      = runtime.NewError("cannot unmarshal type", 13) // INTERNAL
 )
 
@@ -69,7 +78,39 @@ func InitModule(
 		return err
 	}
 
-	if err := registerSessionEvents(db, nk, initializer); err != nil {
+	if err := registerSessionEvents(nk, initializer); err != nil {
+		return err
+	}
+
+	// The tuning profile for the survival genre, from the server's runtime environment. Unset
+	// is the shipped numbers. A mistyped name stops startup, so a typo can never quietly run
+	// the real numbers (or the smoke ones).
+	env, _ := ctx.Value(runtime.RUNTIME_CTX_ENV).(map[string]string)
+	if err := survival.UseProfile(env["SURVIVAL_TUNING"]); err != nil {
+		return err
+	}
+	if name := env["SURVIVAL_TUNING"]; name != "" {
+		logger.Warn("Survival tuning profile %q is active: not for production.", name)
+	}
+
+	// The reference deposit command, and the survival genre's RPCs.
+	worker := duework.New()
+	if err := deposit.Register(initializer, worker); err != nil {
+		return err
+	}
+	if err := survival.Register(initializer, worker); err != nil {
+		return err
+	}
+
+	// Every collection only the server writes. Add a game's own collections here.
+	serverOwned := append([]string{rewardCollection, presenceCollection, receipt.Collection, deposit.Collection, duework.Collection}, survival.Collections()...)
+	if err := exposure.Register(initializer, serverOwned...); err != nil {
+		return err
+	}
+
+	// Last: the worker, once every kind has a handler. Its first pass applies anything
+	// that came due while the server was stopped.
+	if err := worker.Register(logger, nk, initializer); err != nil {
 		return err
 	}
 
