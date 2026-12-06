@@ -10,8 +10,9 @@ import (
 func richBase(t *testing.T) (base, tuning) {
 	t.Helper()
 	b, rules := freshBase(t)
-	b.Balances[resourceFood] = 100_000_000
-	b.Balances[resourceWood] = 100_000_000
+	for _, res := range rules.Resources {
+		b.Balances[res] = 100_000_000
+	}
 	return b, rules
 }
 
@@ -28,7 +29,7 @@ func TestRecruit(t *testing.T) {
 			}
 		}
 		st, owned := next.Heroes[out.HeroID]
-		if !owned || !out.New || st.Level != 1 || st.Stars != 0 || st.Status != heroIdle || st.Shards != 0 {
+		if !owned || !out.New || st.Level != 1 || st.Stars != 0 || st.Status != heroIdle || out.Shards != 0 || next.Items[heroShardID(out.HeroID)] != 0 {
 			t.Fatalf("outcome %+v, hero %+v owned=%v", out, st, owned)
 		}
 		def, _ := heroDefByID(out.HeroID, rules)
@@ -54,7 +55,8 @@ func TestRecruit(t *testing.T) {
 	t.Run("a duplicate gives shards instead of a second hero", func(t *testing.T) {
 		b, rules := richBase(t)
 		_, first, _ := recruit(b, recruitRequest{}, at(0), rules, 5)
-		b.Heroes[first.HeroID] = heroState{Level: 3, Stars: 1, Shards: 4, Status: heroIdle}
+		b.Heroes[first.HeroID] = heroState{Level: 3, Stars: 1, Status: heroIdle}
+		b.Items[heroShardID(first.HeroID)] = 4
 		// Find a seed that draws the same hero again.
 		for seed := int64(0); seed < 10_000; seed++ {
 			next, out, err := recruit(b, recruitRequest{}, at(0), rules, seed)
@@ -64,8 +66,11 @@ func TestRecruit(t *testing.T) {
 			def, _ := heroDefByID(out.HeroID, rules)
 			wantShards := 4 + rules.Rarities[def.Rarity].DuplicateShards
 			st := next.Heroes[out.HeroID]
-			if out.New || st.Shards != wantShards || out.Shards != wantShards || st.Level != 3 || st.Stars != 1 || len(next.Heroes) != 1 {
+			if out.New || next.Items[heroShardID(out.HeroID)] != wantShards || out.Shards != wantShards || st.Level != 3 || st.Stars != 1 || len(next.Heroes) != 1 {
 				t.Fatalf("duplicate: outcome %+v, hero %+v", out, st)
+			}
+			if b.Items[heroShardID(first.HeroID)] != 4 {
+				t.Fatal("recruit modified the base it was given")
 			}
 			return
 		}
@@ -271,33 +276,78 @@ func TestLevelHero(t *testing.T) {
 func TestStarHero(t *testing.T) {
 	b, rules := richBase(t)
 	need := func(stars int) int64 { return rules.StarShardBase * int64(stars+1) }
-	b.Heroes = map[string]heroState{"guard": {Level: 1, Stars: 1, Shards: need(1) + 3, Status: heroIdle}}
+	shard := heroShardID("guard")
+	wild, ok := wildShardFor(rarityCommon, rules)
+	if !ok {
+		t.Fatal("the default tuning has no common wildcard shard")
+	}
+	b.Heroes = map[string]heroState{"guard": {Level: 1, Stars: 1, Status: heroIdle}}
+	b.Items[shard] = need(1) + 3
 
 	t.Run("spends the next star's shards", func(t *testing.T) {
 		next, out, err := starHero(b, starHeroRequest{HeroID: "guard"}, at(0), rules)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if st := next.Heroes["guard"]; st.Stars != 2 || st.Shards != 3 || out.Stars != 2 || out.Shards != 3 {
+		if st := next.Heroes["guard"]; st.Stars != 2 || next.Items[shard] != 3 || out.Stars != 2 || out.Shards != 3 || out.WildSpent != 0 {
 			t.Fatalf("hero %+v outcome %+v", st, out)
 		}
-		if b.Heroes["guard"].Stars != 1 {
+		if b.Heroes["guard"].Stars != 1 || b.Items[shard] != need(1)+3 {
 			t.Fatal("starHero modified the base it was given")
 		}
 	})
 
 	t.Run("exactly the shards needed succeeds, one fewer does not", func(t *testing.T) {
 		exact := cloneBase(b)
-		exact.Heroes["guard"] = heroState{Level: 1, Stars: 1, Shards: need(1)}
+		exact.Items[shard] = need(1)
 		if _, _, err := starHero(exact, starHeroRequest{HeroID: "guard"}, at(0), rules); err != nil {
 			t.Fatalf("exact: %v", err)
 		}
 		short := cloneBase(b)
-		short.Heroes["guard"] = heroState{Level: 1, Stars: 1, Shards: need(1) - 1}
+		short.Items[shard] = need(1) - 1
 		before := cloneBase(short)
 		next, _, err := starHero(short, starHeroRequest{HeroID: "guard"}, at(0), rules)
 		if !errors.Is(err, errNotEnoughShards) || !reflect.DeepEqual(next, before) {
 			t.Fatalf("short: err = %v", err)
+		}
+	})
+
+	t.Run("wildcards cover the shortfall only when asked", func(t *testing.T) {
+		bb := cloneBase(b)
+		bb.Items[shard] = need(1) - 4
+		bb.Items[wild] = 10
+
+		before := cloneBase(bb)
+		if next, _, err := starHero(bb, starHeroRequest{HeroID: "guard"}, at(0), rules); !errors.Is(err, errNotEnoughShards) || !reflect.DeepEqual(next, before) {
+			t.Fatalf("without use_wild: err = %v", err)
+		}
+
+		next, out, err := starHero(bb, starHeroRequest{HeroID: "guard", UseWild: true}, at(0), rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if next.Items[shard] != 0 || next.Items[wild] != 6 || out.WildSpent != 4 || out.Shards != 0 || next.Heroes["guard"].Stars != 2 {
+			t.Fatalf("items %v outcome %+v", next.Items, out)
+		}
+	})
+
+	t.Run("own shards are spent before wildcards", func(t *testing.T) {
+		bb := cloneBase(b)
+		bb.Items[wild] = 100
+		next, out, err := starHero(bb, starHeroRequest{HeroID: "guard", UseWild: true}, at(0), rules)
+		if err != nil || out.WildSpent != 0 || next.Items[wild] != 100 || next.Items[shard] != 3 {
+			t.Fatalf("err %v items %v outcome %+v", err, next.Items, out)
+		}
+	})
+
+	t.Run("wildcards of another rarity do not count", func(t *testing.T) {
+		bb := cloneBase(b)
+		bb.Items[shard] = 0
+		otherWild, _ := wildShardFor(rarityLegendary, rules)
+		bb.Items[otherWild] = 1 << 20
+		before := cloneBase(bb)
+		if next, _, err := starHero(bb, starHeroRequest{HeroID: "guard", UseWild: true}, at(0), rules); !errors.Is(err, errNotEnoughShards) || !reflect.DeepEqual(next, before) {
+			t.Fatalf("err = %v", err)
 		}
 	})
 
@@ -306,11 +356,84 @@ func TestStarHero(t *testing.T) {
 			t.Fatalf("unowned: %v", err)
 		}
 		maxed := cloneBase(b)
-		maxed.Heroes["guard"] = heroState{Level: 1, Stars: rules.Rarities[rarityCommon].MaxStars, Shards: 1 << 20}
+		maxed.Heroes["guard"] = heroState{Level: 1, Stars: rules.Rarities[rarityCommon].MaxStars}
+		maxed.Items[shard] = 1 << 20
 		if _, _, err := starHero(maxed, starHeroRequest{HeroID: "guard"}, at(0), rules); !errors.Is(err, errHeroMaxStars) {
 			t.Fatalf("maxed: %v", err)
 		}
 	})
+}
+
+func TestUnlockHero(t *testing.T) {
+	b, rules := freshBase(t)
+	need := rules.Rarities[rarityLegendary].UnlockShards
+	shard := heroShardID("warlord")
+
+	t.Run("enough shards bring an unowned hero in at level 1", func(t *testing.T) {
+		bb := cloneBase(b)
+		bb.Items[shard] = need + 2
+		next, out, err := unlockHero(bb, unlockHeroRequest{HeroID: "warlord"}, at(0), rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, owned := next.Heroes["warlord"]
+		if !owned || st.Level != 1 || st.Stars != 0 || st.Status != heroIdle || next.Items[shard] != 2 || out.Shards != 2 {
+			t.Fatalf("hero %+v items %v outcome %+v", st, next.Items, out)
+		}
+		if _, touched := bb.Heroes["warlord"]; touched || bb.Items[shard] != need+2 {
+			t.Fatal("unlockHero modified the base it was given")
+		}
+	})
+
+	t.Run("one shard short is refused, exactly enough is not", func(t *testing.T) {
+		short := cloneBase(b)
+		short.Items[shard] = need - 1
+		before := cloneBase(short)
+		if next, _, err := unlockHero(short, unlockHeroRequest{HeroID: "warlord"}, at(0), rules); !errors.Is(err, errNotEnoughShards) || !reflect.DeepEqual(next, before) {
+			t.Fatalf("short: err = %v", err)
+		}
+		exact := cloneBase(b)
+		exact.Items[shard] = need
+		if _, _, err := unlockHero(exact, unlockHeroRequest{HeroID: "warlord"}, at(0), rules); err != nil {
+			t.Fatalf("exact: %v", err)
+		}
+	})
+
+	t.Run("wildcards never unlock a hero", func(t *testing.T) {
+		bb := cloneBase(b)
+		wild, _ := wildShardFor(rarityLegendary, rules)
+		bb.Items[wild] = 1 << 20
+		if _, _, err := unlockHero(bb, unlockHeroRequest{HeroID: "warlord"}, at(0), rules); !errors.Is(err, errNotEnoughShards) {
+			t.Fatalf("err = %v", err)
+		}
+	})
+
+	rejections := []struct {
+		name  string
+		setup func(*base, *tuning)
+		id    string
+		want  error
+	}{
+		{"a hero not in the roster", func(*base, *tuning) {}, "nobody", errNoSuchHero},
+		{"a hero already owned", func(b *base, _ *tuning) { b.Heroes["warlord"] = heroState{Level: 1, Status: heroIdle} }, "warlord", errHeroOwned},
+		{"a rarity with no unlock price", func(_ *base, r *tuning) {
+			rr := r.Rarities[rarityLegendary]
+			rr.UnlockShards = 0
+			r.Rarities = map[string]rarityRule{rarityLegendary: rr}
+		}, "warlord", errNotUnlockable},
+	}
+	for _, tc := range rejections {
+		t.Run("rejects "+tc.name, func(t *testing.T) {
+			bb, r := cloneBase(b), defaultTuning()
+			bb.Items[shard] = 1 << 20
+			tc.setup(&bb, &r)
+			before := cloneBase(bb)
+			next, _, err := unlockHero(bb, unlockHeroRequest{HeroID: tc.id}, at(0), r)
+			if !errors.Is(err, tc.want) || !reflect.DeepEqual(next, before) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
 }
 
 func TestHeroRecovery(t *testing.T) {

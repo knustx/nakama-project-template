@@ -43,6 +43,9 @@ const (
 	expGather = "gather"
 	expAttack = "attack"
 	expRally  = "rally"
+	// expMission is a march to a mission on the board (mission.go): it fights the mission's power
+	// check on arrival, loses nothing, and carries the mission's reward home.
+	expMission = "mission"
 
 	outcomeCancelled = "cancelled" // a rally that was called off before it fought
 )
@@ -88,6 +91,10 @@ type expedition struct {
 	Wounded     int64            `json:"wounded,omitempty"` // come home wounded
 	HeroWounded bool             `json:"hero_wounded,omitempty"`
 	Loot        map[string]int64 `json:"loot,omitempty"` // taken from a beaten guardian, milli-units
+
+	// A march to a mission: which one, and, once it has won, the reward it carries home.
+	MissionID string  `json:"mission_id,omitempty"`
+	Reward    *reward `json:"reward,omitempty"`
 }
 
 // tile is a spot on the shared map with a stock to gather from. It is system-owned
@@ -113,12 +120,10 @@ func validTile(x, y int, rules tuning) bool {
 
 // newTile is the tile as it is before anyone has gathered from it. Tiles are created
 // the first time an expedition arrives. Which resource a tile holds is the title's
-// map design: here it alternates by position.
+// map design: here it cycles through every resource by position, so the map holds all of
+// them whatever a title calls or counts them.
 func newTile(x, y int, rules tuning) tile {
-	resource := resourceFood
-	if (x+y)%2 != 0 {
-		resource = resourceWood
-	}
+	resource := rules.Resources[(x+y)%len(rules.Resources)]
 	return tile{X: x, Y: y, Resource: resource, Stock: rules.TileStock, Revision: 1}
 }
 
@@ -175,6 +180,7 @@ type launchSpec struct {
 	Kind         string
 	TargetUserID string
 	Interactive  bool
+	MissionID    string
 }
 
 // launch checks that the party can go (units, the limit, the hero), moves the units and the
@@ -205,6 +211,7 @@ func launch(b base, s launchSpec, now time.Time, rules tuning) (base, expedition
 		Kind:         s.Kind,
 		TargetUserID: s.TargetUserID,
 		Interactive:  s.Interactive,
+		MissionID:    s.MissionID,
 		X:            s.X,
 		Y:            s.Y,
 		StartUnix:    now.Unix(),
@@ -231,7 +238,8 @@ type recallRequest struct {
 
 // recall turns a marching expedition round, on a base already advanced to now. It
 // comes home after as long as it has already been marching, with no cargo. Its revision
-// bumps, so the arrival scheduled for it becomes stale and does nothing (I6).
+// bumps, so the arrival scheduled for it becomes stale and does nothing (I6). A march to a
+// mission frees the mission for another try.
 //
 // An expedition whose arrival time has come is no longer recallable, even if the
 // worker has not applied the arrival yet: the arrival is authoritative (I7).
@@ -250,7 +258,7 @@ func recall(b base, req recallRequest, now time.Time, _ tuning) (base, expeditio
 	exp.Revision++
 	next := cloneBase(b)
 	next.Expeditions[idx] = exp
-	return next, exp, nil
+	return releaseMission(next, exp), exp, nil
 }
 
 // fightResult is the outcome of a fight as the arrival bookkeeping needs it, whether it was
@@ -362,7 +370,7 @@ func settleArrival(b base, idx int, t tile, enemy enemyDef, fight *fightResult, 
 
 // finishReturn applies the homecoming of the returning expedition id, scheduled against
 // revision, at dueAt. The base must already be advanced to the due time. The cargo and
-// any loot are credited (not clamped to the storage cap: a title decides whether carried
+// any loot, and a won mission's reward, are credited (not clamped to the storage cap: a title decides whether carried
 // goods can overflow storage). The survivors move from away to ready, the wounded join
 // the wounded pool, the dead leave the count, and the hero comes home idle, or wounded for
 // HeroWoundSeconds if the fight went badly. The expedition is removed (I8, I10). It
@@ -383,6 +391,9 @@ func finishReturn(b base, id string, revision int64, dueAt time.Time, rules tuni
 	}
 	for res, amount := range exp.Loot {
 		next.Balances[res] += amount
+	}
+	if exp.Reward != nil {
+		next = grant(next, *exp.Reward)
 	}
 	next.Units.Away -= exp.Units
 	next.Units.Ready += exp.Units - exp.Dead - exp.Wounded

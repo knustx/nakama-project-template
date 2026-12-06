@@ -21,13 +21,28 @@ type base struct {
 	Reports            []report             `json:"reports"`                       // the newest attacks on this base, oldest first
 	Settling           bool                 `json:"settling,omitempty"`            // response only: a read shows the base as of an unapplied step
 	Units              unitCounts           `json:"units"`
-	Heroes             map[string]heroState `json:"heroes"`       // owned heroes, by hero ID
-	RecruitPity        int                  `json:"recruit_pity"` // recruits since the last pity-rarity hero
+	Items              map[string]int64     `json:"items"`         // held items by item ID, shards included (items.go)
+	Heroes             map[string]heroState `json:"heroes"`        // owned heroes, by hero ID
+	RecruitPity        int                  `json:"recruit_pity"`  // recruits since the last pity-rarity hero
+	ExploreStage       int                  `json:"explore_stage"` // the highest exploration stage cleared; 0 before the first (explore.go)
 	Queue              []queueEntry         `json:"queue"`
-	Expeditions        []expedition         `json:"expeditions"`   // the owner's marches; see expedition.go
-	ShortageSecs       int64                `json:"shortage_secs"` // seconds the upkeep resource was empty: a title's effect hooks here
+	Expeditions        []expedition         `json:"expeditions"`          // the owner's marches; see expedition.go
+	Missions           []mission            `json:"missions"`             // the mission board's offers (mission.go)
+	BoardSeed          int64                `json:"board_seed,omitempty"` // draws the board's missions: never sent to a client (clientView), because it would preview every future mission
+	BoardSerial        int64                `json:"board_serial"`         // missions drawn so far: each draw's ID and stream
+	BoardRefilledUnix  int64                `json:"board_refilled_unix"`  // the last calendar refill the board took
+	ShortageSecs       int64                `json:"shortage_secs"`        // seconds the upkeep resource was empty: a title's effect hooks here
 	AdvancedAtUnix     int64                `json:"advanced_at_unix"`
 	Revision           int64                `json:"revision"` // bumps on every change; clients reconcile against it
+}
+
+// clientView is the base as its owner is sent it: everything except what would let them predict
+// a random outcome (I14). The stored record has the board's seed; a client that knew it could
+// compute every mission the board will offer before it appears. The record itself is read-0, so
+// get_base is the only way a client sees its base.
+func clientView(b base) base {
+	b.BoardSeed = 0
+	return b
 }
 
 // maxReports is how many attack reports a base keeps: the newest.
@@ -103,13 +118,17 @@ func newBase(now time.Time, rules tuning) base {
 		Workers:        rules.StartWorkers,
 		Buildings:      map[string]int64{},
 		Units:          unitCounts{Ready: rules.StartUnits},
+		Items:          map[string]int64{},
 		Heroes:         map[string]heroState{},
 		Queue:          []queueEntry{}, // Never nil, so the JSON is [] and not null.
 		Expeditions:    []expedition{}, // Likewise.
+		Missions:       []mission{},
 		Incoming:       []incoming{},
 		Reports:        []report{},
 		AdvancedAtUnix: now.Unix(),
 		Revision:       1,
+
+		BoardRefilledUnix: now.Unix(),
 
 		ProtectedUntilUnix: now.Unix() + rules.StartProtectionSeconds,
 	}
@@ -129,6 +148,7 @@ func cloneBase(b base) base {
 	out.Balances = copyMap(b.Balances)
 	out.Remainders = copyMap(b.Remainders)
 	out.Buildings = copyMap(b.Buildings)
+	out.Items = copyMap(b.Items) // Never nil after a clone, so a rule can add to it.
 	out.Incoming = append([]incoming{}, b.Incoming...)
 	out.Reports = make([]report, len(b.Reports))
 	for i, r := range b.Reports {
@@ -144,7 +164,16 @@ func cloneBase(b base) base {
 		if e.Loot != nil { // Optional, and never written in place: keep nil as nil.
 			e.Loot = copyMap(e.Loot)
 		}
+		if e.Reward != nil {
+			r := e.Reward.clone()
+			e.Reward = &r
+		}
 		out.Expeditions[i] = e
+	}
+	out.Missions = make([]mission, len(b.Missions))
+	for i, m := range b.Missions {
+		m.Reward = m.Reward.clone()
+		out.Missions[i] = m
 	}
 	out.Queue = make([]queueEntry, len(b.Queue))
 	for i, e := range b.Queue {

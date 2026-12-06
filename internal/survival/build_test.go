@@ -8,18 +8,18 @@ import (
 
 func TestStartBuild(t *testing.T) {
 	rules := defaultTuning()
-	farmCost := rules.Buildings[buildingFarm].Cost[resourceWood]
+	farmCost := rules.Buildings[producerFood].Cost[resourceWood]
 
 	t.Run("charges the cost and queues the job", func(t *testing.T) {
 		b, _ := freshBase(t)
-		next, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingFarm}, at(0), rules)
+		next, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: producerFood}, at(0), rules)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if next.Balances[resourceWood] != b.Balances[resourceWood]-farmCost {
 			t.Fatalf("wood = %d", next.Balances[resourceWood])
 		}
-		if len(next.Queue) != 1 || next.Queue[0].JobID != "j1" || next.Queue[0].FinishUnix != t0+rules.Buildings[buildingFarm].BuildSeconds {
+		if len(next.Queue) != 1 || next.Queue[0].JobID != "j1" || next.Queue[0].FinishUnix != t0+rules.Buildings[producerFood].BuildSeconds {
 			t.Fatalf("queue = %+v", next.Queue)
 		}
 		if out.Cost[resourceWood] != farmCost || out.FinishUnix != next.Queue[0].FinishUnix {
@@ -37,10 +37,10 @@ func TestStartBuild(t *testing.T) {
 		want  error
 	}{
 		{"unknown building", func(*base) {}, startBuildRequest{RequestID: "j", Building: "palace"}, errUnknownBuilding},
-		{"cannot afford, one short", func(b *base) { b.Balances[resourceWood] = farmCost - 1 }, startBuildRequest{RequestID: "j", Building: buildingFarm}, errCannotAfford},
+		{"cannot afford, one short", func(b *base) { b.Balances[resourceWood] = farmCost - 1 }, startBuildRequest{RequestID: "j", Building: producerFood}, errCannotAfford},
 		{"queue full", func(b *base) {
 			b.Queue = []queueEntry{{JobID: "x", Reserved: map[string]int64{}}, {JobID: "y", Reserved: map[string]int64{}}}
-		}, startBuildRequest{RequestID: "j", Building: buildingFarm}, errQueueFull},
+		}, startBuildRequest{RequestID: "j", Building: producerFood}, errQueueFull},
 	}
 	for _, tc := range rejections {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestStartBuild(t *testing.T) {
 	t.Run("exactly affordable succeeds", func(t *testing.T) {
 		b, _ := freshBase(t)
 		b.Balances[resourceWood] = farmCost
-		next, _, err := startBuild(b, startBuildRequest{RequestID: "j", Building: buildingFarm}, at(0), rules)
+		next, _, err := startBuild(b, startBuildRequest{RequestID: "j", Building: producerFood}, at(0), rules)
 		if err != nil || next.Balances[resourceWood] != 0 {
 			t.Fatalf("err = %v, wood = %d", err, next.Balances[resourceWood])
 		}
@@ -72,7 +72,7 @@ func TestStartBuild(t *testing.T) {
 // never neither (I10).
 func TestCancelJob(t *testing.T) {
 	b, rules := freshBase(t)
-	started, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingFarm}, at(0), rules)
+	started, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: producerFood}, at(0), rules)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestCancelJob(t *testing.T) {
 
 	t.Run("a completed job cannot be cancelled or refunded", func(t *testing.T) {
 		done := advance(started, at(out.FinishUnix-t0+1), rules)
-		if done.Buildings[buildingFarm] != 2 {
+		if done.Buildings[producerFood] != 2 {
 			t.Fatalf("job did not complete: %s", describeBase(done))
 		}
 		if _, _, err := cancelJob(done, cancelJobRequest{RequestID: "c1", JobID: "j1"}, at(out.FinishUnix-t0+1), rules); !errors.Is(err, errJobNotFound) {
@@ -208,7 +208,7 @@ func TestAdvanceIsAdditiveWithTraining(t *testing.T) {
 	if b, _, err = train(b, trainRequest{RequestID: "t1", Quantity: 5}, at(0), rules); err != nil {
 		t.Fatal(err)
 	}
-	if b, _, err = startBuild(b, startBuildRequest{RequestID: "b1", Building: buildingMill}, at(0), rules); err != nil {
+	if b, _, err = startBuild(b, startBuildRequest{RequestID: "b1", Building: producerWood}, at(0), rules); err != nil {
 		t.Fatal(err)
 	}
 	once := advance(b, at(10_000), rules)

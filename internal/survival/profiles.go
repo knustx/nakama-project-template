@@ -43,7 +43,10 @@ func smokeTuning() tuning {
 	const unit = 1000
 	t := baseTuning()
 	t.BaseCap = 2000 * unit
-	t.StartBalances = map[string]int64{resourceFood: 1500 * unit, resourceWood: 1500 * unit}
+	t.StartBalances = map[string]int64{}
+	for _, res := range t.Resources {
+		t.StartBalances[res] = 1500 * unit
+	}
 	t.StartUnits = 30
 	t.StartProtectionSeconds = 0
 	t.HitProtectionSeconds = 5
@@ -56,5 +59,18 @@ func smokeTuning() tuning {
 	t.EncounterWindowSeconds = 40
 	t.AllianceRejoinCooldownSeconds = 30
 	t.AllianceTrustSeconds = 6 // long enough to see the delay, short enough to wait out
+	t.MissionRefillSeconds = 30
+	t.MissionExpireSeconds = 300
+
+	// The tower builds in seconds, and the path's tenth stage leads straight to an unlock and a
+	// wildcard star: it pays the legendary hero's 10 shards, a legendary unlocks for 5, and
+	// stage 10 also pays 5 legendary wildcards, so the next star (10) needs them.
+	tower := t.Buildings[missionTower]
+	tower.BuildSeconds = 2
+	t.Buildings[missionTower] = tower
+	legendary := t.Rarities[rarityLegendary]
+	legendary.UnlockShards = 5
+	t.Rarities[rarityLegendary] = legendary
+	t.Stages[9].Reward.Items[wildShardPrefix+rarityLegendary] = 5
 	return t
 }

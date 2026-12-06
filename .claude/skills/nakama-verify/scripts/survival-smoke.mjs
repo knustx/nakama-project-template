@@ -196,8 +196,9 @@ async function main() {
   }
 
   heading("Bases");
-  check("get_base returns a base with the expected shape", ["balances", "units", "heroes", "queue", "expeditions", "incoming", "reports"].every((k) => k in bases.A));
-  check("queues and lists are arrays, never null", Array.isArray(bases.A.queue) && Array.isArray(bases.A.expeditions) && Array.isArray(bases.A.incoming) && Array.isArray(bases.A.reports));
+  check("get_base returns a base with the expected shape", ["balances", "items", "explore_stage", "missions", "units", "heroes", "queue", "expeditions", "incoming", "reports"].every((k) => k in bases.A));
+  check("queues and lists are arrays, never null", Array.isArray(bases.A.queue) && Array.isArray(bases.A.expeditions) && Array.isArray(bases.A.incoming) && Array.isArray(bases.A.reports) && Array.isArray(bases.A.missions));
+  check("a base has all four resources and an inventory", ["food", "wood", "stone", "metal"].every((r) => r in bases.A.balances) && bases.A.items !== null && typeof bases.A.items === "object", JSON.stringify(bases.A.balances));
   check("a base has a position on the map", Number.isInteger(bases.A.x) && Number.isInteger(bases.A.y));
 
   heading("Receipts and the economy");
@@ -504,6 +505,100 @@ async function main() {
   }
   check("unwatching works", (await hsock.rpc("unwatch_region", { rx: hrx, ry: hry })).ok);
   hsock.close();
+
+  heading("Exploration: a path of stages, cleared in order, losing nothing");
+  const X = await new Player("X").login();
+  const xb0 = await X.base();
+  check("a new base has cleared no stage", xb0.explore_stage === 0);
+  const ex1 = await X.rpc("explore", { request_id: "smoke-x1" });
+  check("explore clears stage 1 and pays its reward", ex1.ok && ex1.data.stage === 1 && ex1.data.victory && ex1.data.party_power >= ex1.data.stage_power && Object.keys(ex1.data.reward?.resources ?? {}).length > 0, JSON.stringify(ex1));
+  const ex1again = await X.rpc("explore", { request_id: "smoke-x1" });
+  check("a repeated request returns the first outcome and clears nothing more", ex1again.ok && ex1again.data.stage === 1 && (await X.base()).explore_stage === 1, JSON.stringify(ex1again));
+  check("exploring with a hero you do not have is refused (code 5)", (await X.rpc("explore", { request_id: "smoke-x-hero", hero_id: "sentinel" })).code === 5);
+  let lastStage = ex1;
+  for (let s = 2; s <= 10; s++) lastStage = await X.rpc("explore", { request_id: `smoke-x${s}` });
+  const xb10 = await X.base();
+  check("stages 2 to 10 in order, with no unit lost", lastStage.ok && lastStage.data.stage === 10 && xb10.explore_stage === 10 && totalUnits(xb10) === totalUnits(xb0), JSON.stringify(lastStage));
+  check("stage rewards reached the inventory: gems, wildcards, a hero's shards", xb10.items?.gem === 10 && xb10.items?.wild_shard_common === 10 && xb10.items?.shard_warlord === 10 && xb10.items?.wild_shard_legendary === 5, JSON.stringify(xb10.items));
+  const locked = await X.rpc("explore", { request_id: "smoke-x11" });
+  check("stage 11 needs headquarters level 2 (code 9)", locked.code === 9, JSON.stringify(locked));
+
+  heading("Shards are items: unlock a hero, then star it with wildcards");
+  check("starring a hero you do not have is refused (code 5)", (await X.rpc("star_hero", { request_id: "smoke-xs0", hero_id: "warlord" })).code === 5);
+  check("unlocking a hero that does not exist is refused (code 5)", (await X.rpc("unlock_hero", { request_id: "smoke-xu0", hero_id: "nobody" })).code === 5);
+  const unlocked = await X.rpc("unlock_hero", { request_id: "smoke-xu1", hero_id: "warlord" });
+  check("unlock_hero turns the hero's shards into the hero", unlocked.ok && unlocked.data.hero_id === "warlord" && unlocked.data.shards === 5, JSON.stringify(unlocked));
+  check("unlocking it again is refused (code 6)", (await X.rpc("unlock_hero", { request_id: "smoke-xu2", hero_id: "warlord" })).code === 6);
+  check("the hero is in the base, idle at level 1", (await X.base()).heroes?.warlord?.level === 1);
+  check("a star its own shards cannot pay is refused without use_wild (code 9)", (await X.rpc("star_hero", { request_id: "smoke-xs1", hero_id: "warlord" })).code === 9);
+  const starred = await X.rpc("star_hero", { request_id: "smoke-xs2", hero_id: "warlord", use_wild: true });
+  check("with use_wild, the rarity's wildcards pay the rest", starred.ok && starred.data.stars === 1 && starred.data.wild_spent === 5 && starred.data.shards === 0, JSON.stringify(starred));
+  const xbs = await X.base();
+  check("the inventory shows exactly what was spent", xbs.items.shard_warlord === 0 && xbs.items.wild_shard_legendary === 0 && xbs.items.wild_shard_common === 10, JSON.stringify(xbs.items));
+
+  heading("The mission board: opened by the tower, fought without losses");
+  const Y = await new Player("Y").login();
+  const yb0 = await Y.base();
+  check("without a tower the board is empty", yb0.missions.length === 0);
+  check("a mission not on the board is refused (code 5)", (await Y.rpc("start_mission", { request_id: "smoke-m0", mission_id: "m1" })).code === 5);
+  const towerJob = await Y.rpc("start_build", { request_id: "smoke-mt1", building: "tower" });
+  check("the tower is started", towerJob.ok, JSON.stringify(towerJob));
+  const board = await until("the board fills as the tower finishes", async () => {
+    const b = await Y.base();
+    return b.missions.length >= 2 ? b : null;
+  }, 20000);
+  if (board) {
+    check("tower 1 offers two missions of the types it opens", board.missions.length === 2 && board.missions.every((m) => ["beast", "cache"].includes(m.type) && m.power > 0 && m.expires_unix > Date.now() / 1000), JSON.stringify(board.missions));
+  }
+  // Take a cache (fought from the base) and a beast (fought at the end of a march). The board
+  // draws at random and holds two missions, so it can fill with two beasts and show no cache. A
+  // refill only fills free slots, so while no cache is on offer the script clears the board by
+  // sending the other beasts too (a few units each, at most two marches out), and waits for the
+  // 30 second refill to draw again.
+  let cacheDone = false, beast = null, churned = 0;
+  await until("a cache and a beast are both offered and taken", async () => {
+    const b = await Y.base();
+    for (const m of b.missions) {
+      if (m.expedition_id) continue;
+      if (m.type === "cache" && !cacheDone) {
+        check("units cannot be sent to a mission fought from the base (code 3)", (await Y.rpc("start_mission", { request_id: `smoke-mu-${m.id}`, mission_id: m.id, units: 3 })).code === 3);
+        const before = await Y.base();
+        const r = await Y.rpc("start_mission", { request_id: `smoke-mc-${m.id}`, mission_id: m.id });
+        const after = await Y.base();
+        check("a cache is won at once from the base and pays its reward", r.ok && r.data.victory && r.data.party_power >= r.data.mission_power && Object.keys(r.data.reward?.resources ?? {}).length > 0, JSON.stringify(r));
+        check("it leaves the board, and no unit is lost", !after.missions.some((x) => x.id === m.id) && totalUnits(after) === totalUnits(before));
+        const again = await Y.rpc("start_mission", { request_id: `smoke-mc-${m.id}`, mission_id: m.id });
+        check("a repeated request returns the first outcome", again.ok && again.data.victory && again.data.mission_id === m.id, JSON.stringify(again));
+        cacheDone = true;
+      } else if (m.type === "beast" && !beast) {
+        const r = await Y.rpc("start_mission", { request_id: `smoke-mb-${m.id}`, mission_id: m.id, units: 10 });
+        check("a beast sends a party on a march", r.ok && r.data.expedition?.kind === "mission" && r.data.expedition?.mission_id === m.id, JSON.stringify(r));
+        check("a second party to the same beast is refused (code 9)", (await Y.rpc("start_mission", { request_id: `smoke-mb2-${m.id}`, mission_id: m.id, units: 1 })).code === 9);
+        beast = m.id;
+      } else if (m.type === "beast" && beast && !cacheDone && b.expeditions.length < 2 && b.units.ready >= 5) {
+        const r = await Y.rpc("start_mission", { request_id: `smoke-mx-${m.id}`, mission_id: m.id, units: 5 });
+        if (r.ok) churned++;
+      }
+    }
+    return cacheDone && beast;
+  }, 240000, 1000);
+  console.log(`  (cleared ${churned} extra beast${churned === 1 ? "" : "s"} to get a cache drawn)`);
+  if (beast) {
+    const yHome = await until("the beast party fights and comes home with nobody calling", async () => {
+      const b = await Y.base();
+      return noneAway(b) && !b.settling ? b : null;
+    }, 60000);
+    // Other beasts may have been fought too, so find this one's notification by its mission.
+    const parse = (n) => { try { return JSON.parse(n.content); } catch { return null; } };
+    const note = (await Y.notifications()).filter((n) => n.code === 1010).find((n) => parse(n)?.mission_id === beast);
+    const content = note ? parse(note) : null;
+    check("the player was told the outcome, with notification 1010", content?.mission_id === beast && content?.outcome === "victory" && !!content?.reward, JSON.stringify(note ?? null));
+    if (yHome) {
+      check("the beast left the board, and every unit is home unhurt", !yHome.missions.some((m) => m.id === beast) && totalUnits(yHome) === totalUnits(yb0) && yHome.units.ready === totalUnits(yb0) && yHome.units.wounded === 0, JSON.stringify(yHome.units));
+      const items = content?.reward?.items ?? {};
+      check("a reward of items reached the inventory", Object.entries(items).every(([id, n]) => (yHome.items[id] ?? 0) >= n), JSON.stringify({ reward: items, held: yHome.items }));
+    }
+  }
 
   const failed = results.filter((r) => !r.ok);
   console.log(`\n${results.length - failed.length} of ${results.length} checks passed.`);

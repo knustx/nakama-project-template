@@ -45,8 +45,8 @@ func TestNetRatesAndCaps(t *testing.T) {
 	if caps := storageCaps(b, rules); caps[resourceFood] != rules.BaseCap {
 		t.Fatalf("caps = %v", caps)
 	}
-	b.Buildings[buildingStore] = 2
-	if caps := storageCaps(b, rules); caps[resourceFood] != rules.BaseCap+2*rules.Buildings[buildingStore].CapBonus[resourceFood] {
+	b.Buildings[storehouse] = 2
+	if caps := storageCaps(b, rules); caps[resourceFood] != rules.BaseCap+2*rules.Buildings[storehouse].CapBonus[resourceFood] {
 		t.Fatalf("caps with stores = %v", caps)
 	}
 }
@@ -59,7 +59,7 @@ func TestAdvanceIsAdditive(t *testing.T) {
 		"plain production": func(t *testing.T) (base, tuning) { return freshBase(t) },
 		"job completes mid-interval": func(t *testing.T) (base, tuning) {
 			b, rules := freshBase(t)
-			b, _, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingFarm}, at(0), rules)
+			b, _, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: producerFood}, at(0), rules)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -68,10 +68,10 @@ func TestAdvanceIsAdditive(t *testing.T) {
 		"two jobs finishing in different seconds": func(t *testing.T) (base, tuning) {
 			b, rules := freshBase(t)
 			var err error
-			if b, _, err = startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingMill}, at(0), rules); err != nil {
+			if b, _, err = startBuild(b, startBuildRequest{RequestID: "j1", Building: producerWood}, at(0), rules); err != nil {
 				t.Fatal(err)
 			}
-			if b, _, err = startBuild(b, startBuildRequest{RequestID: "j2", Building: buildingFarm}, at(0), rules); err != nil {
+			if b, _, err = startBuild(b, startBuildRequest{RequestID: "j2", Building: producerFood}, at(0), rules); err != nil {
 				t.Fatal(err)
 			}
 			return b, rules
@@ -114,19 +114,19 @@ func TestAdvanceIsAdditive(t *testing.T) {
 
 func TestAdvanceJobBoundaries(t *testing.T) {
 	b, rules := freshBase(t)
-	b, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingFarm}, at(0), rules)
+	b, out, err := startBuild(b, startBuildRequest{RequestID: "j1", Building: producerFood}, at(0), rules)
 	if err != nil {
 		t.Fatal(err)
 	}
 	finish := out.FinishUnix - t0
 
-	if got := advance(b, at(finish-1), rules); got.Buildings[buildingFarm] != 1 || len(got.Queue) != 1 {
+	if got := advance(b, at(finish-1), rules); got.Buildings[producerFood] != 1 || len(got.Queue) != 1 {
 		t.Fatalf("one second before: %s", describeBase(got))
 	}
-	if got := advance(b, at(finish), rules); got.Buildings[buildingFarm] != 2 || len(got.Queue) != 0 {
+	if got := advance(b, at(finish), rules); got.Buildings[producerFood] != 2 || len(got.Queue) != 0 {
 		t.Fatalf("at the finish: %s", describeBase(got))
 	}
-	if got := advance(b, at(finish+1), rules); got.Buildings[buildingFarm] != 2 || len(got.Queue) != 0 {
+	if got := advance(b, at(finish+1), rules); got.Buildings[producerFood] != 2 || len(got.Queue) != 0 {
 		t.Fatalf("one second after: %s", describeBase(got))
 	}
 }
@@ -134,7 +134,7 @@ func TestAdvanceJobBoundaries(t *testing.T) {
 // A completed building changes the rate for the time after it, not before.
 func TestAdvanceCompletionAffectsOnlyLaterTime(t *testing.T) {
 	b, rules := freshBase(t)
-	b, out, _ := startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingMill}, at(0), rules)
+	b, out, _ := startBuild(b, startBuildRequest{RequestID: "j1", Building: producerWood}, at(0), rules)
 	finish := out.FinishUnix - t0
 
 	before := advance(b, at(finish), rules).Balances[resourceWood]
@@ -164,7 +164,7 @@ func TestAdvanceShortage(t *testing.T) {
 
 func TestAdvanceDoesNotMutateInputOrRewindTime(t *testing.T) {
 	b, rules := freshBase(t)
-	b, _, _ = startBuild(b, startBuildRequest{RequestID: "j1", Building: buildingFarm}, at(0), rules)
+	b, _, _ = startBuild(b, startBuildRequest{RequestID: "j1", Building: producerFood}, at(0), rules)
 	snapshot := cloneBase(b)
 
 	_ = advance(b, at(500), rules)
@@ -179,8 +179,8 @@ func TestAdvanceDoesNotMutateInputOrRewindTime(t *testing.T) {
 func TestSimultaneousJobsResolveByJobID(t *testing.T) {
 	b, rules := freshBase(t)
 	b.Queue = []queueEntry{
-		{JobID: "b", Target: buildingMill, FinishUnix: t0 + 10},
-		{JobID: "a", Target: buildingFarm, FinishUnix: t0 + 10},
+		{JobID: "b", Target: producerWood, FinishUnix: t0 + 10},
+		{JobID: "a", Target: producerFood, FinishUnix: t0 + 10},
 	}
 	if i := nextFinished(b.Queue, t0+10); b.Queue[i].JobID != "a" {
 		t.Fatalf("first = %q, want a (lowest job ID wins a tie)", b.Queue[i].JobID)

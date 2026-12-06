@@ -47,8 +47,11 @@ type duePayload struct {
 // between items due in the same second: here, the order they were scheduled in.
 func scheduleArrive(userID string, exp expedition, now time.Time, seed int64) (*runtime.StorageWrite, error) {
 	kind := dueKindArrive
-	if exp.Kind == expAttack {
+	switch exp.Kind {
+	case expAttack:
 		kind = dueKindAttack
+	case expMission:
+		kind = dueKindMissionArrive
 	}
 	return scheduleStep(kind, userID, exp, exp.ArriveUnix, now, seed)
 }
@@ -96,7 +99,7 @@ func baseWrite(userID string, b base, version string) (*runtime.StorageWrite, er
 		UserID:          userID,
 		Value:           string(value),
 		Version:         version,
-		PermissionRead:  1, // Owner read.
+		PermissionRead:  0, // Clients read their base through get_base, which leaves out the board's seed (I14).
 		PermissionWrite: 0, // No client write.
 	}, nil
 }

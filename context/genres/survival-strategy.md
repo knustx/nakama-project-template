@@ -14,6 +14,11 @@ This document holds the constructs shared by persistent survival-strategy games 
 | Due work | A durable item the worker applies at a time (`internal/duework`). |
 | Receipt | The record that makes a command safe to retry (`internal/receipt`). |
 | Hero | A character with a rarity (strength, odds, growth cap), a class (its perk), and a status (idle, away, wounded). Enemies have a type and a tier. |
+| Item | Anything a player holds a count of that is not a produced resource: a hero's shards (held before the hero is owned), wildcard shards, tokens, a currency kept in the base. |
+| Exploration path | A fixed list of stages, each stronger than the last, that a player clears in order with no losses, for a reward on the first clear. It makes a player keep growing. |
+| Mission board | A building that offers a few missions at a time, refilled on a timer. Its level opens slots and mission types. Missions are battles that can be lost but cost nothing; some are fought at the end of a march, some from the base, some by a hero alone. |
+| Requirement | A gate on how far a base has grown: a building at a level (its count). Stages, and anything else that opens up as the base grows, use it. |
+| Reward | The bundle every source of gain pays through one function: resources, items, and workers. A title defines each source's bundle in its tuning. |
 | Revision | A counter on a record that bumps on every change, so a stale reference is detectable. |
 | Effective time | When an event takes effect, not when the server processes it. |
 
@@ -35,12 +40,16 @@ Ask the user for any row the game document does not settle and that the feature 
 | Persist-on-read: does a read RPC write the advanced base | always |
 | Base layout: one object, or when to split it | always |
 | Client exposure policy | always |
+| Resource set: how many resources, what each is called (its wire ID), which one is the upkeep resource, and which building produces each | always |
 | Upkeep and shortage effect | pressure |
 | Casualties, the wounded pool, healing capacity and its overflow rule | pressure, encounters |
 | Hero roster: rarities (odds, caps, strength), classes and their perks, hero stats | heroes |
 | Recruit cost and odds, the pity rule, what a duplicate gives | heroes |
 | Hero growth: level and star costs and effects, wound recovery time | heroes |
+| Item table: which items exist, which currencies are items in the base and which live in the Nakama wallet, and what shards unlock and whether wildcards may be spent | heroes, exploration |
 | Enemy roster (types, tiers, loot), where guardians stand and how they respawn | encounters |
+| Exploration path: the stages (power, building gates, reward) and who fights (units, heroes) | exploration |
+| Mission board: the building, slots by level, refill period and expiry, the mission types (what opens each, weight, march or not, hero-only or not, power and rewards by level), and whether a lost mission can be retried | missions |
 | Combat model: power formula, roll spread, casualty and wounded split | encounters |
 | Protection: what grants it, what breaks it, what it blocks | pressure, encounters |
 | Speed-up and cancel/refund policy | queues |
@@ -62,7 +71,7 @@ Ask the user for any row the game document does not settle and that the feature 
 
 | Construct | Owner, read/write | Required fields |
 | --- | --- | --- |
-| Base | Owner = player, 1/0 (only the server writes) | position, balances, remainders, caps, workers, buildings, units (ready, wounded, away), heroes, queue, expeditions, `protected_until`, incoming attacks, reports, alliance cache, `advanced_at`, `revision` |
+| Base | Owner = player, 0/0: clients read it through `get_base`, which omits the board's seed (I14); only the server writes | position, balances, remainders, caps, workers, buildings, units (ready, wounded, away), items, heroes, highest exploration stage cleared, mission board (offers, seed, serial, last refill), queue, expeditions, `protected_until`, incoming attacks, reports, alliance cache, `advanced_at`, `revision` |
 | Receipt | Owner = player, 0/0, version `"*"` | op, args hash, outcome, created-at |
 | Tile | System, 0/0 | resource, stock, guardian-down time, revision |
 | Expedition | Inside the owner's base while only they need it; system, 0/0, owner ID in the value once others must see it | phase, units, origin, destination, deadlines, cargo, revision |
@@ -70,7 +79,7 @@ Ask the user for any row the game document does not settle and that the feature 
 | Alliance | System, 0/0, keyed by group ID. The truth for membership and roles; the Nakama group only mirrors it | leader, admins, roster, rejoin bars, level, project, revision |
 | Rally | System, 0/0 | leader, target, deadline, members and their units, tuning revision |
 | Marker | System, 0/0 | a base's or march's place, for map views; nothing that may not be shown |
-| Hero | Inside the base (heroes by ID, with level, stars, shards, status) | level, stars, shards, status, wounded-until |
+| Hero | Inside the base (heroes by ID; their shards are items in the base, so they exist before the hero does) | level, stars, status, wounded-until |
 | Encounter | System, 0/0 (the seed must never reach a client) | frozen party, seed, enemy, deadline, match |
 | Report | Inside the defender's base (the newest ten) | who attacked, outcome, losses, loot |
 
@@ -114,10 +123,13 @@ The same function serves a command, a due-work handler, and a test.
 | Shared deadlines | due work | `survival-deadline` |
 | World events and threat waves | a calendar in the tuning; reports in the base | `survival-deadline` |
 | Training, healing | queue entries of kind train and heal; ready, away, and wounded unit counts | `survival-command` |
-| Heroes: recruit, level, star, status | heroes, shards, pity counter | `survival-hero` |
+| Heroes: recruit, unlock, level, star, status | heroes, shard items, pity counter | `survival-hero` |
+| Items and rewards | items in the base; reward bundles in the tuning | `survival-hero` (shards), `survival-command` (granting) |
 | Expeditions and gathering | expeditions, tile records | `survival-expedition` |
 | Shared map and reconnect | tiles, markers; change hints on streams | `survival-map` |
 | Alliances, projects, rallies | the alliance record, rally records | `survival-alliance` |
+| Exploration path | highest stage cleared; the stage table in the tuning | `survival-encounter` |
+| Mission board | the board in the base; mission types in the tuning; a march mission is an expedition | `survival-encounter`, `survival-expedition` |
 | Fights: guardians, attacks, protection, interactive battles | encounter records, wounded pool, `protected_until`, incoming marks | `survival-encounter` |
 
 ## Exposure policy
@@ -141,6 +153,6 @@ Clients change game state only through RPCs. Add every game collection to the `e
 | `survival-map` | Region reads, visibility, publishing changes, reconnect |
 | `survival-alliance` | Roster and roles, projects, rallies, closing the group APIs |
 | `survival-hero` | Heroes: rarity, class, recruit odds and pity, levels, stars, status |
-| `survival-encounter` | Guardians, attacks, protection, interactive battles, casualties |
+| `survival-encounter` | Guardians, the exploration path, the mission board, attacks, protection, interactive battles, casualties |
 
 The core skills and workflows apply as well. When the `nakama-review` workflow runs, it reviews against this document, citing invariants by number.

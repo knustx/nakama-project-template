@@ -54,7 +54,7 @@ For each feature under test, check:
 
 ## 3b. The survival core, end to end
 
-The survival features (alliances, attacks, rallies, interactive battles, the map and its streams) cannot be reached at the shipped numbers in any reasonable time: a new base is shielded for 72 hours, and an alliance costs more than a new base has. Run the server with the `smoke` tuning profile instead, on a fresh database, then run the script:
+The survival features (alliances, attacks, rallies, interactive battles, the map and its streams, the exploration path, hero unlocks and wildcard stars, the mission board) cannot be reached at the shipped numbers in any reasonable time: a new base is shielded for 72 hours, and an alliance costs more than a new base has. Run the server with the `smoke` tuning profile instead, on a fresh database, then run the script:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.smoke.yml up -d --build nakama

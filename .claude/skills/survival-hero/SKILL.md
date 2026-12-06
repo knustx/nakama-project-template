@@ -5,16 +5,18 @@ description: Extend or adapt survival-strategy heroes (rarity, class, status, re
 
 # Heroes
 
-The compiled reference is `internal/survival/roster.go` (the data), `hero.go` (the rules), and `combat.go` (what a hero does in a fight). Read them first. Follow `survival-command` for commands. The invariants it leans on are I1, I4, I5, I10, and I14.
+The compiled reference is `internal/survival/roster.go` (the data), `hero.go` (the rules), `items.go` (shards as items, and the reward bundle), and `combat.go` (what a hero does in a fight). Read them first. Follow `survival-command` for commands. The invariants it leans on are I1, I4, I5, I10, and I14.
 
 ## The concepts
 
 | Concept | Where | What it is |
 | --- | --- | --- |
-| Rarity | `rarityRule`, `RarityOrder` | Recruit weight, level cap, star cap, shards a duplicate gives, and a stat multiplier. The order ranks them, rarest last. |
+| Rarity | `rarityRule`, `RarityOrder` | Recruit weight, level cap, star cap, shards a duplicate gives, shards that unlock a hero (zero: recruit only), and a stat multiplier. The order ranks them, rarest last. |
 | Class | `classRule` | One kind of advantage: power in a fight (vanguard), carry capacity (ranger), or fewer casualties (medic). |
 | Hero | `heroDef` | A roster entry: name, class, rarity, and level-1 stats. |
-| Owned hero | `heroState` in `base.Heroes` | Level, stars, shards, status, and wounded-until. |
+| Owned hero | `heroState` in `base.Heroes` | Level, stars, status, and wounded-until. |
+| Shards | `base.Items[heroShardID(id)]` | A hero's shards are an item, held whether or not the hero is owned, so any reward can grant them. Enough of them unlock the hero; after that they buy stars. |
+| Wildcard shard | an `itemWildShard` in `tuning.Items` | Stands in for any hero's shards of one rarity, for stars only, and only when the request sets `use_wild`. |
 | Status | `heroIdle`, `heroAway`, `heroWounded` | Idle heroes can lead an expedition. Away is on one. Wounded is recovering until a time, and `advance` returns it to idle then. |
 | Enemy | `enemyDef` | Type (beast, raider, giant), tier, stats, and loot. See `survival-encounter`. |
 
@@ -26,7 +28,8 @@ Every name and number in `roster.go` and `tuning.go` is a placeholder. The shape
 | --- | --- | --- |
 | `recruit_hero` | `recruit` | Charges the cost, draws a rarity by weight (guaranteed at least the pity rarity after `PityThreshold` misses), picks a hero of that rarity, and adds it or, for a duplicate, adds shards |
 | `level_hero` | `levelHero` | One level for `LevelCost x current level`, up to the rarity's cap |
-| `star_hero` | `starHero` | One star for `StarShardBase x (stars + 1)` shards, up to the rarity's cap |
+| `star_hero` | `starHero` | One star for `StarShardBase x (stars + 1)` shards, up to the rarity's cap: the hero's own first, then its rarity's wildcards if `use_wild` |
+| `unlock_hero` | `unlockHero` | An unowned hero joins at level 1 for its rarity's `UnlockShards` of its own shards |
 | `dispatch_expedition` | `dispatch` | An optional `hero_id` sends an idle hero with the party (`survival-expedition`) |
 
 All are `survival-command` commands: pure rules, a receipt, one atomic commit.
@@ -46,13 +49,16 @@ The fight's seed is different: it decides an outcome that happens later and that
 
 - **New class or perk:** add the constant and its `classRule`, apply the perk in one place (`partyPower`, `resolveCombat`, or `arrive`), and test it against a hero of identical stats with another class, as `TestResolveCombat` does for the medic.
 - **New rarity:** add it to `RarityOrder` (the order is the rank) and `Rarities`, and give it at least one hero. `TestDefaultRosterIsConsistent` fails if a rarity has no hero, because a draw of it would fail.
-- **A different recruit model** (shards to summon, event banners): keep the draw a pure function of the base and a seed.
+- **A different recruit model** (event banners, summon tickets): keep the draw a pure function of the base and a seed.
+- **A new source of shards** (a story mission, a stage reward, a shop): grant them as a `reward` with `Items: {heroShardID(id): n}`. Never write shards anywhere else.
 
 ## Tests to keep passing
 
 - The roster is consistent: rarer means stronger and less likely, every rarity and class has a hero, every class a hero uses exists.
 - `recruit`: cost and affordability at the boundary, a new hero versus a duplicate's shards, the same seed gives the same result, the draw follows the weights over many seeds, pity fires exactly at the threshold and not before, and pity resets on a hit.
-- `levelHero` and `starHero`: the cost at the boundary, the caps, an unowned hero, and a rejection leaves the base unchanged.
+- `levelHero` and `starHero`: the cost at the boundary, the caps, an unowned hero, and a rejection leaves the base unchanged. Wildcards: only with `use_wild`, only the hero's rarity, and only after its own shards.
+- `unlockHero`: exactly enough and one short, already owned, a recruit-only rarity, and wildcards never unlock.
+- The item table: valid unique IDs, known kinds, one wildcard per rarity, and no collision with a hero's shard ID (`TestItemTableIsConsistent`).
 - Status: dispatch sends the hero away, away and wounded heroes cannot lead, a hero comes home idle after a win and wounded after a defeat, recovery is exactly at its time, and advancing in pieces equals advancing once.
 
 ## Done means

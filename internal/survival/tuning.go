@@ -1,15 +1,47 @@
 package survival
 
-// Placeholder names. A title replaces these with the game document's Vocabulary.
+// The vocabulary: the one block a title edits to name its resources, producers, and units.
+//
+// The identifiers are ROLES; the strings are the title's names and the wire IDs clients see
+// (balances, costs, cargo and loot are all keyed by them). A title that calls its food "meat"
+// changes resourceFood to "meat" and touches nothing else: no rule or table spells a string.
+// Whiteout-style: meat, wood, coal, iron. Kingshot-style: bread, wood, stone, iron.
+//
+// A title that needs a different number of resources edits tuning.Resources and the tables
+// that name them (nothing else in the package assumes four); TestTuningNamesOnlyListedResources
+// fails on a name used in a table but missing from the list. Keep the strings lowercase
+// letters, digits, and underscores, and keep every ID stable once clients ship.
 const (
-	resourceFood = "food"
-	resourceWood = "wood"
+	// Resources, in the order the rules process them.
+	resourceFood  = "food"  // the upkeep resource: workers eat it and units cost it
+	resourceWood  = "wood"  // the construction resource
+	resourceStone = "stone" // a second building material
+	resourceMetal = "metal" // the scarce, late resource
 
-	buildingFarm  = "farm"
-	buildingMill  = "mill"
-	buildingStore = "store"
+	// Buildings: the headquarters (its level gates content), one producer per resource, and
+	// the storehouse that raises every cap. A building's level is its count.
+	headquarters  = "hq"
+	producerFood  = "farm"
+	producerWood  = "mill"
+	producerStone = "quarry"
+	producerMetal = "mine"
+	storehouse    = "store"
+	missionTower  = "tower" // holds the mission board: its level opens slots and mission types
 
 	unitTrooper = "trooper"
+
+	// Mission types (mission.go): their IDs are the wire IDs clients see.
+	missionBeast     = "beast"     // a beast in its lair: a march, then a fight
+	missionCache     = "cache"     // a supply cache to take: resources
+	missionSurvivors = "survivors" // people to bring home: workers
+	missionJourney   = "journey"   // a hero's story chapter, fought alone: shards
+
+	// Items (items.go). Every hero has a shard item, heroShardPrefix + the hero's ID; a
+	// wildcard shard per rarity is wildShardPrefix + the rarity. itemGem is a placeholder
+	// premium currency held as an item: a title that sells it moves it to the Nakama wallet.
+	heroShardPrefix = "shard_"
+	wildShardPrefix = "wild_shard_"
+	itemGem         = "gem"
 )
 
 // buildingRule is the tuning for one kind of building.
@@ -60,6 +92,21 @@ type tuning struct {
 	StarShardBase  int64            // shards for the next star = base x (stars + 1)
 	LevelGrowthPct int64            // stat growth per level above 1, in percent of base
 	StarBonusPct   int64            // stat bonus per star, in percent of base
+
+	// Items a player can hold, besides each hero's shards, which every hero has (items.go).
+	Items []itemDef
+
+	// Exploration: the path of stages, in order (explore.go).
+	Stages []stageDef
+
+	// The mission board (mission.go). MissionSlots is the board's size by the level of
+	// MissionBuilding, from 1 (the last entry applies above the table). The board refills at every
+	// multiple of MissionRefillSeconds (zero: never), and an offer lasts MissionExpireSeconds.
+	MissionBuilding      string
+	MissionSlots         []int
+	MissionRefillSeconds int64
+	MissionExpireSeconds int64
+	MissionTypes         []missionType
 
 	// Fighting. Enemies guard tiles by distance: the tier rises every GuardianTierStep
 	// tiles beyond GuardianMinDistance.
@@ -128,20 +175,26 @@ func baseTuning() tuning {
 	const unit = 1000
 	return tuning{
 		RuleRevision: 1,
-		Resources:    []string{resourceFood, resourceWood},
+		Resources:    []string{resourceFood, resourceWood, resourceStone, resourceMetal},
 		Buildings: map[string]buildingRule{
-			buildingFarm:  {Cost: map[string]int64{resourceWood: 50 * unit}, BuildSeconds: 60, Produces: map[string]int64{resourceFood: 60 * unit}},
-			buildingMill:  {Cost: map[string]int64{resourceWood: 40 * unit}, BuildSeconds: 45, Produces: map[string]int64{resourceWood: 60 * unit}},
-			buildingStore: {Cost: map[string]int64{resourceWood: 80 * unit}, BuildSeconds: 90, CapBonus: map[string]int64{resourceFood: 300 * unit, resourceWood: 300 * unit}},
+			headquarters:  {Cost: map[string]int64{resourceWood: 150 * unit, resourceStone: 100 * unit}, BuildSeconds: 300},
+			producerFood:  {Cost: map[string]int64{resourceWood: 50 * unit}, BuildSeconds: 60, Produces: map[string]int64{resourceFood: 60 * unit}},
+			producerWood:  {Cost: map[string]int64{resourceWood: 40 * unit}, BuildSeconds: 45, Produces: map[string]int64{resourceWood: 60 * unit}},
+			producerStone: {Cost: map[string]int64{resourceWood: 60 * unit}, BuildSeconds: 60, Produces: map[string]int64{resourceStone: 40 * unit}},
+			producerMetal: {Cost: map[string]int64{resourceWood: 60 * unit, resourceStone: 40 * unit}, BuildSeconds: 75, Produces: map[string]int64{resourceMetal: 30 * unit}},
+			missionTower:  {Cost: map[string]int64{resourceWood: 100 * unit, resourceStone: 50 * unit}, BuildSeconds: 120},
+			storehouse: {Cost: map[string]int64{resourceWood: 80 * unit}, BuildSeconds: 90, CapBonus: map[string]int64{
+				resourceFood: 300 * unit, resourceWood: 300 * unit, resourceStone: 300 * unit, resourceMetal: 300 * unit,
+			}},
 		},
 		BaseCap:             300 * unit,
 		UpkeepResource:      resourceFood,
 		UpkeepPerWorker:     20 * unit,
 		QueueSlots:          2,
 		CancelRefundPercent: 100,
-		StartBalances:       map[string]int64{resourceFood: 100 * unit, resourceWood: 100 * unit},
+		StartBalances:       map[string]int64{resourceFood: 100 * unit, resourceWood: 100 * unit, resourceStone: 50 * unit},
 		StartWorkers:        2,
-		StartBuildings:      map[string]int64{buildingFarm: 1, buildingMill: 1},
+		StartBuildings:      map[string]int64{headquarters: 1, producerFood: 1, producerWood: 1, producerStone: 1, producerMetal: 1},
 		TrainCost:           map[string]int64{resourceFood: 20 * unit},
 		TrainSecondsPerUnit: 10,
 		MaxTrainBatch:       20,
@@ -159,10 +212,18 @@ func baseTuning() tuning {
 		RecruitCost:    map[string]int64{resourceFood: 100 * unit, resourceWood: 100 * unit},
 		PityThreshold:  10,
 		PityMinRarity:  rarityEpic,
-		LevelCost:      map[string]int64{resourceWood: 20 * unit},
+		LevelCost:      map[string]int64{resourceWood: 20 * unit, resourceMetal: 5 * unit},
 		StarShardBase:  10,
 		LevelGrowthPct: 8,
 		StarBonusPct:   15,
+		Items:          defaultItems(),
+		Stages:         defaultStages(),
+
+		MissionBuilding:      missionTower,
+		MissionSlots:         []int{2, 3, 4, 5},
+		MissionRefillSeconds: 4 * 3600,
+		MissionExpireSeconds: 24 * 3600,
+		MissionTypes:         defaultMissionTypes(),
 
 		UnitAttack:             10,
 		UnitDefense:            5,
@@ -178,7 +239,7 @@ func baseTuning() tuning {
 		StartProtectionSeconds: 72 * 3600,
 		HitProtectionSeconds:   8 * 3600,
 		LootPct:                20,
-		VaultProtected:         map[string]int64{resourceFood: 100 * unit, resourceWood: 100 * unit},
+		VaultProtected:         map[string]int64{resourceFood: 100 * unit, resourceWood: 100 * unit, resourceStone: 100 * unit, resourceMetal: 100 * unit},
 
 		RallyWindowSeconds:            600,
 		RallyBaseMembers:              3,

@@ -83,7 +83,7 @@ func TestProductionPacesTheEarlyGame(t *testing.T) {
 					cheapest = false
 				}
 			}
-			if name == buildingFarm && !cheapest {
+			if name == producerFood && !cheapest {
 				t.Fatalf("a new player cannot afford a %s", name)
 			}
 		}

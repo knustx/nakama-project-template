@@ -1,6 +1,7 @@
 package survival
 
 import (
+	"math"
 	"time"
 )
 
@@ -143,20 +144,44 @@ func advance(b base, now time.Time, rules tuning) base {
 	if t < b.AdvancedAtUnix {
 		return b // The clock went backwards. Never run time in reverse.
 	}
+	if b.BoardRefilledUnix == 0 {
+		// A base saved before the board existed: its refills count from where it stands now. This
+		// is pinned here, once, because the loop below moves AdvancedAtUnix, and a cursor that
+		// followed it would skip a refill that lands on the same second as an event or a job.
+		b.BoardRefilledUnix = b.AdvancedAtUnix
+	}
 	for {
 		i := nextFinished(b.Queue, t)
 		boundary, hasBoundary := nextEventChange(b.AdvancedAtUnix, rules)
 		if hasBoundary && boundary > t {
 			hasBoundary = false
 		}
-		if i < 0 && !hasBoundary {
+		refill, hasRefill := nextRefill(b, rules)
+		if hasRefill && refill > t {
+			hasRefill = false
+		}
+		if i < 0 && !hasBoundary && !hasRefill {
 			break
 		}
-		if i < 0 || (hasBoundary && b.Queue[i].FinishUnix >= boundary) {
+		// Of the three kinds of step, the earliest goes first. At the same second the order is
+		// fixed: a world event, then a finished job, then the board's refill, so a tower level
+		// finishing that second already counts for the refill.
+		jobAt := int64(math.MaxInt64)
+		if i >= 0 {
+			jobAt = b.Queue[i].FinishUnix
+		}
+		if hasBoundary && boundary <= jobAt && (!hasRefill || boundary <= refill) {
 			// A world event turns on or off before the next job finishes (or at the same second).
 			b = accrue(b, boundary, rules)
 			b = recoverHeroes(b, boundary) // a hero healed by now is available to the wave
 			b = applyEventStarts(b, boundary, rules)
+			continue
+		}
+		if hasRefill && refill < jobAt {
+			b = accrue(b, refill, rules)
+			b = recoverHeroes(b, refill)
+			b = refillBoard(b, refill, rules)
+			b.BoardRefilledUnix = refill
 			continue
 		}
 		job := b.Queue[i]
@@ -170,6 +195,10 @@ func advance(b base, now time.Time, rules tuning) base {
 			b.Units.Ready += healed
 		default: // kindBuild, or an entry saved before kinds existed
 			b.Buildings[job.Target]++
+			if job.Target == rules.MissionBuilding {
+				// A new tower level opens slots and types now, not at the next refill.
+				b = refillBoard(b, job.FinishUnix, rules)
+			}
 		}
 		b.Queue = append(b.Queue[:i], b.Queue[i+1:]...)
 	}

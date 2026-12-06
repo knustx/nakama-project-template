@@ -16,6 +16,7 @@ The compiled reference is `internal/survival/expedition.go` (pure rules) and `ex
 | Recall | `recall` and `recallRule` (RPC `recall_expedition`) | A command: turns a marching party round, bumps its revision, schedules the return |
 | Return | `finishReturn` and `handleReturn` | Due work: credits the cargo and loot, frees the survivors, moves the wounded, wounds a hero that lost, removes the expedition and its map marker |
 | Attack, rally | `attack`, `launch_rally` | The same machinery with a player as the target (`survival-encounter`, `survival-alliance`) |
+| Mission march | `start_mission` on a march mission | Kind `mission`: `launch` to the mission's spot, `arriveMission` (due kind `mission_arrive`) decides a no-loss power check, and `finishReturn` grants the reward it carries; a recall frees the mission (`survival-encounter`) |
 | Interactive fight | `engage`, `finishEncounter` | A guardian fight played out live instead of decided on arrival (`survival-encounter`) |
 
 Every transition is a pure function. Every timed step advances the base only to its own due time, and only when no earlier step on that base is unapplied (`advanceTo`); a command that finds a step overdue waits for it (`settle.go`). The handlers only read state, call it, and return the records to commit: they never commit (the worker commits the effect together with the delete of the due record, I8).

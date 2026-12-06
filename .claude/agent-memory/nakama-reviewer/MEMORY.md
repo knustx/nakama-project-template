@@ -3,3 +3,4 @@
 - [Encounter and map weak spots](encounter_map_patterns.md) — shared RNG stream leak, match-restart replay, listable match label, marker scan fallback, watch gating
 - [Survival PvP, rally, alliance weak spots](survival_pvp_alliance_patterns.md) — target-as-member double write, stale Incoming mark, per-member split overflow, non-durable group calls
 - [World events, derived keys, alliance I11](world_events_and_keys_patterns.md) — 128-byte key overflow, wave skipped on job boundary, mid-loop hero recovery, rally role reads unguarded
+- [Base schema changes and board refill](base_schema_and_board_patterns.md) — moved base fields silently dropped on decode, legacy zero fallback skipping refill ties

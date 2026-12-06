@@ -4,8 +4,8 @@ This package is the survival-strategy genre's compiled core. Before changing it,
 
 ## Where code goes
 
-- **Pure rules** take state, a request, `now`, and `tuning`, and return new state. They never see `nk`, the clock, or Nakama types, and they get table-driven tests at their boundaries. Files: `state.go`, `advance.go`, `events.go`, `build.go`, `hero.go`, `combat.go`, `expedition.go`, `attack.go`, `alliance.go`, `rally.go`, `battle.go`, `encounter.go`, `worldmap.go`, `settle.go` (its rules; the storage checks at the end are glue).
-- **Nakama glue** reads, calls a pure rule, and commits once: `rpc.go` (the shared command runner), `commands.go`, `*_rpc.go`, `*_due.go`, `alliance_mirror.go`, `battle_match.go`. Glue is verified at runtime with `/nakama-verify` (the smoke script), not by mocking `nk`.
+- **Pure rules** take state, a request, `now`, and `tuning`, and return new state. They never see `nk`, the clock, or Nakama types, and they get table-driven tests at their boundaries. Files: `state.go`, `items.go`, `requirement.go`, `advance.go`, `events.go`, `build.go`, `hero.go`, `combat.go`, `explore.go`, `mission.go`, `expedition.go`, `attack.go`, `alliance.go`, `rally.go`, `battle.go`, `encounter.go`, `worldmap.go`, `settle.go` (its rules; the storage checks at the end are glue).
+- **Nakama glue** reads, calls a pure rule, and commits once: `rpc.go` (the shared command runner), `commands.go`, `*_rpc.go`, `*_due.go` (including `mission_due.go`), `alliance_mirror.go`, `battle_match.go`. Glue is verified at runtime with `/nakama-verify` (the smoke script), not by mocking `nk`.
 - **Numbers and names** live only in `tuning.go`, `roster.go`, and `profiles.go`. They are placeholders: no title-specific value belongs here.
 
 ## Which skill for which change
@@ -16,7 +16,7 @@ This package is the survival-strategy genre's compiled core. Before changing it,
 | Due work, deadlines, the world-event calendar and waves | `survival-deadline` |
 | Dispatch, march, arrival, gathering, recall, return | `survival-expedition` |
 | Heroes: rarity, class, recruit, levels, stars | `survival-hero` |
-| Guardians, attacks, protection, incoming marks, live battles | `survival-encounter` |
+| Guardians, the exploration path, the mission board, attacks, protection, incoming marks, live battles | `survival-encounter` |
 | Regions, markers, visibility, streams | `survival-map` |
 | Alliance roster and roles, projects, rallies, the group mirror | `survival-alliance` |
 

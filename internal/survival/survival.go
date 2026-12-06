@@ -14,6 +14,10 @@
 // test:
 //
 //   - state.go: the base record.
+//   - items.go: items (shards included) and the reward bundle every source of gain pays.
+//   - requirement.go, explore.go: building-level gates; the exploration path of stages.
+//   - mission.go: the mission board, its calendar refill, and missions fought from the base or
+//     at the end of a march.
 //   - advance.go, events.go: production, upkeep, job completion, world events and waves
 //     over time.
 //   - build.go, hero.go: build, train, heal, cancel; recruit, level, and star a hero.
@@ -56,28 +60,34 @@ const (
 // RPC IDs are the client contract: lowercase, stable, and recorded in the game document's
 // Client contract table. Each command's operation name in its receipt is its RPC ID.
 const (
-	rpcIDGetBase    = "get_base"
-	rpcIDStartBuild = "start_build"
-	rpcIDTrain      = "train"
-	rpcIDCancelJob  = "cancel_job"
-	rpcIDDispatch   = "dispatch_expedition"
-	rpcIDRecall     = "recall_expedition"
-	rpcIDHeal       = "heal"
-	rpcIDRecruit    = "recruit_hero"
-	rpcIDLevelHero  = "level_hero"
-	rpcIDStarHero   = "star_hero"
-	rpcIDAttack     = "attack"
+	rpcIDGetBase      = "get_base"
+	rpcIDStartBuild   = "start_build"
+	rpcIDTrain        = "train"
+	rpcIDCancelJob    = "cancel_job"
+	rpcIDDispatch     = "dispatch_expedition"
+	rpcIDRecall       = "recall_expedition"
+	rpcIDHeal         = "heal"
+	rpcIDRecruit      = "recruit_hero"
+	rpcIDLevelHero    = "level_hero"
+	rpcIDStarHero     = "star_hero"
+	rpcIDUnlockHero   = "unlock_hero"
+	rpcIDExplore      = "explore"
+	rpcIDStartMission = "start_mission"
+	rpcIDAttack       = "attack"
 
-	opStartBuild = rpcIDStartBuild
-	opTrain      = rpcIDTrain
-	opCancelJob  = rpcIDCancelJob
-	opDispatch   = rpcIDDispatch
-	opRecall     = rpcIDRecall
-	opHeal       = rpcIDHeal
-	opRecruit    = rpcIDRecruit
-	opLevelHero  = rpcIDLevelHero
-	opStarHero   = rpcIDStarHero
-	opAttack     = rpcIDAttack
+	opStartBuild   = rpcIDStartBuild
+	opTrain        = rpcIDTrain
+	opCancelJob    = rpcIDCancelJob
+	opDispatch     = rpcIDDispatch
+	opRecall       = rpcIDRecall
+	opHeal         = rpcIDHeal
+	opRecruit      = rpcIDRecruit
+	opLevelHero    = rpcIDLevelHero
+	opStarHero     = rpcIDStarHero
+	opUnlockHero   = rpcIDUnlockHero
+	opExplore      = rpcIDExplore
+	opStartMission = rpcIDStartMission
+	opAttack       = rpcIDAttack
 )
 
 // Collections lists every collection this package owns. Only the server writes them:
@@ -91,6 +101,7 @@ func Collections() []string {
 func Register(initializer runtime.Initializer, worker *duework.Worker) error {
 	worker.Handle(dueKindArrive, handleArrive)
 	worker.Handle(dueKindReturn, handleReturn)
+	worker.Handle(dueKindMissionArrive, handleMissionArrive)
 	worker.Handle(dueKindAttack, handleAttack)
 	worker.Handle(dueKindEncounter, handleEncounterTimeout)
 	worker.Handle(dueKindAllianceMirror, handleAllianceMirror)
@@ -123,6 +134,15 @@ func Register(initializer runtime.Initializer, worker *duework.Worker) error {
 		return err
 	}
 	if err := initializer.RegisterRpc(rpcIDStarHero, commandRPC(opStarHero, func(r starHeroRequest) string { return r.RequestID }, starHeroRule)); err != nil {
+		return err
+	}
+	if err := initializer.RegisterRpc(rpcIDUnlockHero, commandRPC(opUnlockHero, func(r unlockHeroRequest) string { return r.RequestID }, unlockHeroRule)); err != nil {
+		return err
+	}
+	if err := initializer.RegisterRpc(rpcIDExplore, commandRPC(opExplore, func(r exploreRequest) string { return r.RequestID }, exploreRule)); err != nil {
+		return err
+	}
+	if err := initializer.RegisterRpc(rpcIDStartMission, commandRPC(opStartMission, func(r startMissionRequest) string { return r.RequestID }, startMissionRule)); err != nil {
 		return err
 	}
 	if err := initializer.RegisterRpc(rpcIDAttack, commandRPC(opAttack, func(r attackRequest) string { return r.RequestID }, attackRule)); err != nil {
